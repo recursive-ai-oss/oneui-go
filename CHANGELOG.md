@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 — 2026-12-05
 
 The API as it stands for 1.0.
 
