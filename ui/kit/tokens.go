@@ -130,6 +130,9 @@ func Theme(t Tokens) *ui.StyleSheet {
 		s.Var("background-color", "--kit-field", ui.StyleValue{})
 		s.Var("border-color", "--kit-border", ui.StyleValue{})
 	})
+	must("TextInput .hint", func(s *ui.Style) { s.Var("color", "--kit-muted", ui.StyleValue{}) })
+	must("TextInput .selection", func(s *ui.Style) { s.Var("background-color", "--kit-select", ui.StyleValue{}) })
+	must("TextInput .caret", func(s *ui.Style) { s.Var("background-color", "--kit-text", ui.StyleValue{}) })
 	must("Card, Dialog > .panel, Dropdown > .popup", func(s *ui.Style) {
 		s.Padding(ui.Px(16)).Border(ui.Px(1), ui.Black)
 		s.Var("background-color", "--kit-panel", ui.StyleValue{})
