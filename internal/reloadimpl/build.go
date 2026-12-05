@@ -1,11 +1,11 @@
-package reload
+package reloadimpl
 
 import (
 	"reflect"
 	"strconv"
 
 	"recursiveai.org/go/oneui"
-	"recursiveai.org/go/oneui/gen"
+	"recursiveai.org/go/oneui/internal/compiler"
 	"recursiveai.org/go/oneui/rt"
 )
 
@@ -20,17 +20,17 @@ type instance struct {
 	ctx    *oneui.Context
 	slots  rt.Slots
 	scope  *rt.Scope
-	parent oneui.Node
-	before oneui.Node
+	parent oneui.NodeID
+	before oneui.NodeID
 	skel   []*sk
 }
 
 // sk records a node the interpreter made for a static part of the template, so that a reload can
 // carry unchanged elements over.
 type sk struct {
-	node oneui.Node
+	node oneui.NodeID
 	idx  int // position of the item in its block
-	el   *gen.Elem
+	el   *compiler.Elem
 	text bool
 	kids []*sk
 }
@@ -43,7 +43,7 @@ type reuse struct {
 
 // Build creates the nodes of component c from the template of the component called name. Generated
 // code calls it from Build in programs built with the oneui_reload tag.
-func Build(c oneui.Component, name string, parent, before oneui.Node) {
+func Build(c oneui.Component, name string, parent, before oneui.NodeID) {
 	rv := reflect.ValueOf(c)
 	base, _ := rv.Elem().FieldByName("Base").Addr().Interface().(*oneui.Base)
 	in := &instance{c: c, rv: rv, base: base, ctx: base.Context(), parent: parent, before: before}
@@ -53,7 +53,7 @@ func Build(c oneui.Component, name string, parent, before oneui.Node) {
 		return
 	}
 	in.def = d
-	in.slots, _ = base.Aux().(rt.Slots)
+	in.slots, _ = base.Runtime().(rt.Slots)
 	d.live = append(d.live, in)
 	base.AtDispose(func() {
 		for i, x := range d.live {
@@ -76,7 +76,7 @@ func Update(c oneui.Component, dirty uint64) {
 func (in *instance) build(plan map[int]*reuse) {
 	d := in.def
 	if in.slots != nil {
-		in.base.SetAux(in.slots)
+		in.base.SetRuntime(in.slots)
 	}
 	s := rt.NewScope(in.ctx, in.base)
 	in.scope = s
@@ -91,19 +91,19 @@ func (in *instance) build(plan map[int]*reuse) {
 func (in *instance) rebuild() {
 	in.guard(func() {
 		plan := planReuse(in.def.ir, in.skel)
-		top := map[oneui.Node]bool{}
+		top := map[oneui.NodeID]bool{}
 		for _, r := range plan {
 			top[r.old.node] = true
 		}
 		// A reference must not keep pointing at a node the new template drops.
 		for _, k := range allEls(in.skel) {
 			if k.el != nil && k.el.Ref != nil {
-				if r, ok := in.rv.Elem().FieldByName(k.el.Ref.Name).Addr().Interface().(*oneui.Ref); ok {
+				if r, ok := in.rv.Elem().FieldByName(k.el.Ref.Name).Addr().Interface().(*oneui.ElementRef); ok {
 					r.Unbind()
 				}
 			}
 		}
-		in.scope.DisposeKeeping(func(n oneui.Node) bool { return top[n] })
+		in.scope.DisposeKeeping(func(n oneui.NodeID) bool { return top[n] })
 		for _, r := range plan {
 			in.prepare(r)
 		}
@@ -122,10 +122,10 @@ func allEls(ks []*sk) []*sk {
 
 // planReuse pairs elements of the new template with elements of the old build that sit at the same
 // place and have the same tag, all the way down static chains of elements.
-func planReuse(b gen.Block, old []*sk) map[int]*reuse {
+func planReuse(b compiler.Block, old []*sk) map[int]*reuse {
 	plan := map[int]*reuse{}
 	for i, it := range b {
-		el, ok := it.(*gen.Elem)
+		el, ok := it.(*compiler.Elem)
 		if !ok {
 			continue
 		}
@@ -146,7 +146,7 @@ func (in *instance) prepare(r *reuse) {
 	ctx, n, el := in.ctx, r.old.node, r.old.el
 	for _, a := range el.Attrs {
 		if a.Name == "style" && a.Parts == nil {
-			for _, d := range gen.ParseStaticStyle(a.Static) {
+			for _, d := range compiler.ParseStaticStyle(a.Static) {
 				ctx.RemoveStyle(n, d[0])
 			}
 			continue
@@ -173,7 +173,7 @@ func (in *instance) prepare(r *reuse) {
 
 // ---- building items ------------------------------------------------------------------------
 
-func maskOf(xs ...*gen.Expr) (uint64, bool) {
+func maskOf(xs ...*compiler.Expr) (uint64, bool) {
 	var deps uint64
 	rows, always := false, false
 	for _, x := range xs {
@@ -190,15 +190,15 @@ func maskOf(xs ...*gen.Expr) (uint64, bool) {
 	return deps, always
 }
 
-func partsMask(ps []gen.IPart) (uint64, bool) {
-	var xs []*gen.Expr
+func partsMask(ps []compiler.IPart) (uint64, bool) {
+	var xs []*compiler.Expr
 	for _, p := range ps {
 		xs = append(xs, p.Expr)
 	}
 	return maskOf(xs...)
 }
 
-func (e *env) parts(ps []gen.IPart) string {
+func (e *env) parts(ps []compiler.IPart) string {
 	var out string
 	for _, p := range ps {
 		if p.Expr != nil {
@@ -212,12 +212,12 @@ func (e *env) parts(ps []gen.IPart) string {
 
 // block builds items into parent before the sibling before. top says they are at the top of s.
 // plan carries elements over from an earlier build.
-func (in *instance) block(items gen.Block, s *rt.Scope, e *env, parent, before oneui.Node, top bool, plan map[int]*reuse) []*sk {
+func (in *instance) block(items compiler.Block, s *rt.Scope, e *env, parent, before oneui.NodeID, top bool, plan map[int]*reuse) []*sk {
 	ctx := in.ctx
 	var made []*sk
 	// An item goes before the next carried-over element, which is already in the document, or else
 	// before the block's own end.
-	beforeOf := func(i int) oneui.Node {
+	beforeOf := func(i int) oneui.NodeID {
 		for j := i + 1; j < len(items); j++ {
 			if r, ok := plan[j]; ok {
 				return r.old.node
@@ -225,7 +225,7 @@ func (in *instance) block(items gen.Block, s *rt.Scope, e *env, parent, before o
 		}
 		return before
 	}
-	place := func(n, b oneui.Node) {
+	place := func(n, b oneui.NodeID) {
 		if top {
 			s.Place(parent, n, b)
 		} else {
@@ -236,18 +236,18 @@ func (in *instance) block(items gen.Block, s *rt.Scope, e *env, parent, before o
 	for i, it := range items {
 		b := beforeOf(i)
 		switch it := it.(type) {
-		case gen.StaticText:
+		case compiler.StaticText:
 			n := ctx.CreateText(it.Text)
 			place(n, b)
 			made = append(made, &sk{node: n, idx: i, text: true})
-		case *gen.BoundText:
+		case *compiler.BoundText:
 			mask, always := partsMask(it.Parts)
 			n := rt.Text(s, mask, always, func() string { return e.parts(it.Parts) })
 			place(n, b)
 			made = append(made, &sk{node: n, idx: i, text: true})
-		case *gen.Elem:
+		case *compiler.Elem:
 			r := plan[i]
-			var n oneui.Node
+			var n oneui.NodeID
 			if r != nil {
 				n = r.old.node
 				// A carried-over element that moved relative to the others is moved in the document.
@@ -276,13 +276,13 @@ func (in *instance) block(items gen.Block, s *rt.Scope, e *env, parent, before o
 				place(n, b)
 			}
 			made = append(made, k)
-		case *gen.If:
+		case *compiler.If:
 			in.ifBlock(it, s, e, parent, b, top)
-		case *gen.Each:
+		case *compiler.Each:
 			in.eachBlock(it, s, e, parent, b, top)
-		case *gen.Child:
+		case *compiler.Child:
 			in.child(it, s, e, parent, b, top)
-		case *gen.Slot:
+		case *compiler.Slot:
 			fb := it.Fallback
 			s.Slot(it.Name, parent, b, top, func() { in.block(fb, s, e, parent, b, top, nil) })
 		}
@@ -294,7 +294,7 @@ func (in *instance) block(items gen.Block, s *rt.Scope, e *env, parent, before o
 func indexOfOld(k *sk) int { return k.idx }
 
 // elem fills in an element's attributes, bindings and children, and returns its child records.
-func (in *instance) elem(el *gen.Elem, n oneui.Node, s *rt.Scope, e *env, kr map[int]*reuse) []*sk {
+func (in *instance) elem(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env, kr map[int]*reuse) []*sk {
 	ctx := in.ctx
 	ctx.NoteSource(n, oneui.SourceLocation{File: in.def.file, Line: el.Pos.Line, Col: el.Pos.Col})
 	if el.Scoped {
@@ -304,7 +304,7 @@ func (in *instance) elem(el *gen.Elem, n oneui.Node, s *rt.Scope, e *env, kr map
 	for _, a := range el.Attrs {
 		a := a
 		if a.Name == "style" && a.Parts == nil {
-			for _, d := range gen.ParseStaticStyle(a.Static) {
+			for _, d := range compiler.ParseStaticStyle(a.Static) {
 				ctx.SetStyle(n, d[0], d[1])
 			}
 			continue
@@ -318,7 +318,7 @@ func (in *instance) elem(el *gen.Elem, n oneui.Node, s *rt.Scope, e *env, kr map
 		case a.Bool:
 			x := a.Parts[0].Expr
 			rt.BoolAttr(s, n, a.Name, mask, always, func() bool { return e.boolean(x) })
-		case len(a.Parts) == 1 && a.Parts[0].Expr != nil && a.Parts[0].Expr.Type != nil && a.Parts[0].Expr.Type.Kind == gen.KString:
+		case len(a.Parts) == 1 && a.Parts[0].Expr != nil && a.Parts[0].Expr.Type != nil && a.Parts[0].Expr.Type.Kind == compiler.KString:
 			rt.AttrOpt(s, n, a.Name, mask, always, func() string { return e.parts(a.Parts) })
 		default:
 			rt.Attr(s, n, a.Name, mask, always, func() string { return e.parts(a.Parts) })
@@ -341,14 +341,14 @@ func (in *instance) elem(el *gen.Elem, n oneui.Node, s *rt.Scope, e *env, kr map
 		in.twoWay(b, n, s, e)
 	}
 	if el.Ref != nil {
-		if r, ok := in.rv.Elem().FieldByName(el.Ref.Name).Addr().Interface().(*oneui.Ref); ok {
+		if r, ok := in.rv.Elem().FieldByName(el.Ref.Name).Addr().Interface().(*oneui.ElementRef); ok {
 			rt.Ref(s, r, n)
 		}
 	}
 	return in.block(el.Children, s, e, n, 0, false, kr)
 }
 
-func (in *instance) listener(l *gen.Listener, n oneui.Node, s *rt.Scope, e *env) {
+func (in *instance) listener(l *compiler.Listener, n oneui.NodeID, s *rt.Scope, e *env) {
 	rt.Listen(s, n, l.Event, func(ev *oneui.Event) {
 		in.guard(func() {
 			h := *e
@@ -368,7 +368,7 @@ func (in *instance) listener(l *gen.Listener, n oneui.Node, s *rt.Scope, e *env)
 	})
 }
 
-func (in *instance) twoWay(b *gen.TwoWay, n oneui.Node, s *rt.Scope, e *env) {
+func (in *instance) twoWay(b *compiler.TwoWay, n oneui.NodeID, s *rt.Scope, e *env) {
 	mask, always := maskOf(b.Target)
 	store := func(v reflect.Value) {
 		in.guard(func() {
@@ -376,7 +376,7 @@ func (in *instance) twoWay(b *gen.TwoWay, n oneui.Node, s *rt.Scope, e *env) {
 				e.setState(b.Field.Name, v)
 				return
 			}
-			st := &gen.Stmts{Uses: b.Target.Uses}
+			st := &compiler.Stmts{Uses: b.Target.Uses}
 			e.assignPart(st, b.Target.Node, v)
 		})
 	}
@@ -386,7 +386,7 @@ func (in *instance) twoWay(b *gen.TwoWay, n oneui.Node, s *rt.Scope, e *env) {
 	}
 	get := func() string {
 		v := e.expr(b.Target)
-		if b.Kind == gen.KString {
+		if b.Kind == compiler.KString {
 			return format(v)
 		}
 		return format(v)
@@ -411,8 +411,8 @@ func (in *instance) twoWay(b *gen.TwoWay, n oneui.Node, s *rt.Scope, e *env) {
 	_ = b.Event
 }
 
-func (in *instance) ifBlock(f *gen.If, s *rt.Scope, e *env, parent, before oneui.Node, top bool) {
-	var xs []*gen.Expr
+func (in *instance) ifBlock(f *compiler.If, s *rt.Scope, e *env, parent, before oneui.NodeID, top bool) {
+	var xs []*compiler.Expr
 	for _, br := range f.Branches {
 		xs = append(xs, br.Cond)
 	}
@@ -428,9 +428,9 @@ func (in *instance) ifBlock(f *gen.If, s *rt.Scope, e *env, parent, before oneui
 		}
 		return -1
 	}
-	var branches []func(*rt.Scope, oneui.Node, oneui.Node)
-	add := func(body gen.Block) {
-		branches = append(branches, func(ss *rt.Scope, p, b oneui.Node) { in.block(body, ss, e, p, b, true, nil) })
+	var branches []func(*rt.Scope, oneui.NodeID, oneui.NodeID)
+	add := func(body compiler.Block) {
+		branches = append(branches, func(ss *rt.Scope, p, b oneui.NodeID) { in.block(body, ss, e, p, b, true, nil) })
 	}
 	for _, br := range f.Branches {
 		add(br.Body)
@@ -441,7 +441,7 @@ func (in *instance) ifBlock(f *gen.If, s *rt.Scope, e *env, parent, before oneui
 	rt.If(s, parent, before, top, mask, always, pick, branches...)
 }
 
-func (in *instance) eachBlock(f *gen.Each, s *rt.Scope, e *env, parent, before oneui.Node, top bool) {
+func (in *instance) eachBlock(f *compiler.Each, s *rt.Scope, e *env, parent, before oneui.NodeID, top bool) {
 	mask, always := maskOf(f.List)
 	rows := func(item any, idx int) *env {
 		cell := item
@@ -469,7 +469,7 @@ func (in *instance) eachBlock(f *gen.Each, s *rt.Scope, e *env, parent, before o
 			}
 			return k.Interface()
 		},
-		func(ss *rt.Scope, row *rt.Row[any], p, b oneui.Node) {
+		func(ss *rt.Scope, row *rt.Row[any], p, b oneui.NodeID) {
 			re := e.with(
 				&rowVar{name: f.Item, get: func() reflect.Value { return reflect.ValueOf(row.Item) },
 					set: func(v reflect.Value) { row.Item = v.Interface() }},
@@ -479,7 +479,7 @@ func (in *instance) eachBlock(f *gen.Each, s *rt.Scope, e *env, parent, before o
 		})
 }
 
-func (in *instance) child(ch *gen.Child, s *rt.Scope, e *env, parent, before oneui.Node, top bool) {
+func (in *instance) child(ch *compiler.Child, s *rt.Scope, e *env, parent, before oneui.NodeID, top bool) {
 	mk, err := lookupFactory(ch.Comp.Pkg.ImportPath, ch.Comp.Name)
 	if err != nil {
 		in.ctx.Report(err)
@@ -524,15 +524,15 @@ func (in *instance) child(ch *gen.Child, s *rt.Scope, e *env, parent, before one
 		slots := rt.Slots{}
 		for _, sl := range ch.Slots {
 			sl := sl
-			slots[sl.Name] = func(p, b oneui.Node) *rt.Scope {
+			slots[sl.Name] = func(p, b oneui.NodeID) *rt.Scope {
 				ss := s.Sub()
 				in.block(sl.Body, ss, e, p, b, true, nil)
 				return ss
 			}
 		}
-		if a, ok := child.(interface{ SetAux(any) }); ok {
+		if a, ok := child.(interface{ SetRuntime(any) }); ok {
 			rt.SetSlots(a, slots)
 		}
 	}
-	s.Mount(child, parent, before, top)
+	s.Mount(parent, child, before, top)
 }

@@ -38,13 +38,14 @@ var supportedAt = map[string]bool{"media": true, "supports": true, "layer": true
 type cssParser struct {
 	src   string
 	lines []int
-	errs  []Error
+	errs  []*Error
 	depth int
 }
 
 func (p *cssParser) at(off int) Pos { return PosAt(p.src, p.lines, off) }
 func (p *cssParser) fail(off int, id, msg string) {
-	p.errs = append(p.errs, Error{Pos: p.at(off), ID: id, Msg: msg})
+	pos := p.at(off)
+	p.errs = append(p.errs, &Error{ID: id, Line: pos.Line, Col: pos.Col, Offset: pos.Offset, Msg: msg})
 }
 
 // ParseCSS parses a component stylesheet. It reports OUI0100 for syntax
@@ -52,16 +53,19 @@ func (p *cssParser) fail(off int, id, msg string) {
 // (@import, nested rules, unsupported at-rules, unknown pseudo-classes). It
 // keeps going after an error, so one call lists every problem it can find.
 // Property names and values are checked separately by CheckDecl.
-func ParseCSS(src string) (*Sheet, []Error) {
+func ParseCSS(src string) (*Sheet, error) {
 	p := &cssParser{src: src, lines: lineStarts(src)}
 	if len(src) > MaxSource {
-		return &Sheet{}, []Error{{Pos: p.at(0), ID: "OUI0100", Msg: "stylesheet is too large"}}
+		return &Sheet{}, ErrorList{{ID: "OUI0100", Line: 1, Col: 1, Msg: "stylesheet is too large"}}
 	}
 	sh := &Sheet{}
 	end := p.parseRules(0, &sh.Rules, false)
 	_ = end
-	sort.SliceStable(p.errs, func(i, j int) bool { return p.errs[i].Pos.Offset < p.errs[j].Pos.Offset })
-	return sh, p.errs
+	sort.SliceStable(p.errs, func(i, j int) bool { return p.errs[i].Offset < p.errs[j].Offset })
+	if len(p.errs) > 0 {
+		return sh, ErrorList(p.errs)
+	}
+	return sh, nil
 }
 
 // skipSpace skips whitespace and comments.
@@ -631,9 +635,12 @@ func valueTokens(v string) []string {
 // ParseInline parses the declarations of a style="..." attribute value.
 // Offsets of the returned declarations are relative to the start of v: the
 // caller adds the position of the attribute value.
-func ParseInline(v string) ([]Decl, []Error) {
+func ParseInline(v string) ([]Decl, error) {
 	p := &cssParser{src: v, lines: lineStarts(v)}
 	r := &Rule{}
 	p.parseDecls(0, len(v), r)
-	return r.Decls, p.errs
+	if len(p.errs) > 0 {
+		return r.Decls, ErrorList(p.errs)
+	}
+	return r.Decls, nil
 }

@@ -10,12 +10,12 @@ import (
 	"recursiveai.org/go/oneui/dom"
 	"recursiveai.org/go/oneui/examples/counter"
 	"recursiveai.org/go/oneui/reload"
+	rtreload "recursiveai.org/go/oneui/rt/reload"
 )
 
 func TestReload(t *testing.T) {
 	doc := dom.New()
 	ctx := oneui.New(doc)
-	doc.SetDispatcher(ctx)
 	c := &counter.Counter{Items: []counter.Todo{{ID: 1, Title: "a"}}}
 	if err := ctx.Mount(c); err != nil {
 		t.Fatal(err)
@@ -46,7 +46,7 @@ func TestReload(t *testing.T) {
 	if !strings.Contains(doc.HTML(), ">typed</p>") {
 		t.Fatalf("a refused reload changed the document: %s", doc.HTML())
 	}
-	if v, ok := reload.State(c, "Name"); !ok || v != "typed" {
+	if v, ok := rtreload.State(c, "Name"); !ok || v != "typed" {
 		t.Fatalf("state: %v %v", v, ok)
 	}
 }

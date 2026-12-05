@@ -15,7 +15,7 @@
 // cases the running component is left as it was.
 //
 // Everything here runs on the goroutine that owns the component's [oneui.Context].
-package reload
+package reloadimpl
 
 import (
 	"embed"
@@ -25,7 +25,7 @@ import (
 	"sync"
 
 	"recursiveai.org/go/oneui"
-	"recursiveai.org/go/oneui/gen"
+	"recursiveai.org/go/oneui/internal/compiler"
 )
 
 // Package describes one Go package of components for template reload. Generated code registers it
@@ -79,8 +79,8 @@ type compDef struct {
 	pkg  *pkgState
 	name string
 	file string // Name.html
-	comp *gen.Component
-	ir   gen.Block
+	comp *compiler.Component
+	ir   compiler.Block
 	// origin lists what the compiled build contains.
 	origin origin
 	live   []*instance
@@ -122,7 +122,7 @@ func (p *pkgState) load() error {
 		return err
 	}
 	if len(a.Diagnostics) > 0 {
-		p.err = fmt.Errorf("reload: the package's own templates do not check: %s", a.Diagnostics[0])
+		p.err = fmt.Errorf("reload: the package's own templates do not check: %s", a.Diagnostics[0].Error())
 		return p.err
 	}
 	p.defs = map[string]*compDef{}
@@ -136,8 +136,8 @@ func (p *pkgState) load() error {
 
 // analyze runs the generator's checker over the package's sources, with the given templates
 // replacing the current ones.
-func (p *pkgState) analyze(replace map[string]string) (*gen.Analysis, error) {
-	in := gen.Input{Files: map[string]string{}, ImportPath: p.ImportPath}
+func (p *pkgState) analyze(replace map[string]string) (*compiler.Analysis, error) {
+	in := compiler.Input{Files: map[string]string{}, ImportPath: p.ImportPath}
 	for n, t := range p.texts {
 		in.Files[n] = t
 	}
@@ -156,9 +156,9 @@ func (p *pkgState) analyze(replace map[string]string) (*gen.Analysis, error) {
 		for n, t := range lib.texts {
 			in.Files[dir+"/"+n] = t
 		}
-		in.Libraries = append(in.Libraries, gen.Library{Dir: dir, ImportPath: path})
+		in.Libraries = append(in.Libraries, compiler.Library{Dir: dir, ImportPath: path})
 	}
-	return gen.Analyze(in)
+	return compiler.Analyze(in)
 }
 
 func (p *pkgState) readTexts() error {

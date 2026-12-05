@@ -17,7 +17,7 @@ type Counter struct {
 	Name  string `oneui:"state"`
 	Items []Todo `oneui:"state"`
 	Open  bool   `oneui:"state"`
-	Box   oneui.Ref
+	Box   oneui.ElementRef
 }
 
 func (c *Counter) Increment() { c.SetCount(c.Count + 1) }

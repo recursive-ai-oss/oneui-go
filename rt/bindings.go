@@ -1,6 +1,7 @@
 package rt
 
 import (
+	"fmt"
 	"strconv"
 
 	"recursiveai.org/go/oneui"
@@ -11,7 +12,7 @@ import (
 // last one written.
 
 // Text creates a text node bound to f.
-func Text(s *Scope, mask uint64, always bool, f func() string) oneui.Node {
+func Text(s *Scope, mask uint64, always bool, f func() string) oneui.NodeID {
 	last := f()
 	n := s.Ctx.CreateText(last)
 	ctx := s.Ctx
@@ -25,7 +26,7 @@ func Text(s *Scope, mask uint64, always bool, f func() string) oneui.Node {
 }
 
 // Attr binds attribute name of n to f; the attribute is always present.
-func Attr(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func() string) {
+func Attr(s *Scope, n oneui.NodeID, name string, mask uint64, always bool, f func() string) {
 	last := f()
 	ctx := s.Ctx
 	ctx.SetAttribute(n, name, last)
@@ -38,7 +39,7 @@ func Attr(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func(
 }
 
 // AttrOpt binds attribute name of n to f; an empty value removes the attribute.
-func AttrOpt(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func() string) {
+func AttrOpt(s *Scope, n oneui.NodeID, name string, mask uint64, always bool, f func() string) {
 	last := f()
 	ctx := s.Ctx
 	if last != "" {
@@ -59,7 +60,7 @@ func AttrOpt(s *Scope, n oneui.Node, name string, mask uint64, always bool, f fu
 }
 
 // BoolAttr binds the presence of attribute name of n to f.
-func BoolAttr(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func() bool) {
+func BoolAttr(s *Scope, n oneui.NodeID, name string, mask uint64, always bool, f func() bool) {
 	last := f()
 	ctx := s.Ctx
 	if last {
@@ -80,7 +81,7 @@ func BoolAttr(s *Scope, n oneui.Node, name string, mask uint64, always bool, f f
 }
 
 // Class binds whether n has class name to f.
-func Class(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func() bool) {
+func Class(s *Scope, n oneui.NodeID, name string, mask uint64, always bool, f func() bool) {
 	last := f()
 	ctx := s.Ctx
 	if last {
@@ -95,7 +96,7 @@ func Class(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func
 }
 
 // Style binds inline style property prop of n to f; an empty value removes it.
-func Style(s *Scope, n oneui.Node, prop string, mask uint64, always bool, f func() string) {
+func Style(s *Scope, n oneui.NodeID, prop string, mask uint64, always bool, f func() string) {
 	last := f()
 	ctx := s.Ctx
 	if last != "" {
@@ -116,13 +117,13 @@ func Style(s *Scope, n oneui.Node, prop string, mask uint64, always bool, f func
 }
 
 // Prop binds DOM property name ("value", "checked") of n to f.
-func Prop(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func() string) {
+func Prop(s *Scope, n oneui.NodeID, name string, mask uint64, always bool, f func() string) {
 	prop(s, n, name, mask, always, f)
 }
 
 // prop is Prop returning the last value written, which a two-way binding sets to the value the
 // user typed so the control is not written back what it already shows.
-func prop(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func() string) *string {
+func prop(s *Scope, n oneui.NodeID, name string, mask uint64, always bool, f func() string) *string {
 	last := f()
 	ctx := s.Ctx
 	ctx.SetProperty(n, name, last)
@@ -137,7 +138,7 @@ func prop(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func(
 
 // BindValue is bind:value: it keeps the value property of n equal to get()
 // and calls set with the control's value on each event of type event.
-func BindValue(s *Scope, n oneui.Node, event string, mask uint64, always bool, get func() string, set func(string)) {
+func BindValue(s *Scope, n oneui.NodeID, event string, mask uint64, always bool, get func() string, set func(string)) {
 	last := prop(s, n, "value", mask, always, get)
 	l := s.Ctx.AddListener(n, event, func(e *oneui.Event) {
 		*last = e.Value
@@ -147,7 +148,7 @@ func BindValue(s *Scope, n oneui.Node, event string, mask uint64, always bool, g
 }
 
 // BindChecked is bind:checked for checkbox and radio inputs.
-func BindChecked(s *Scope, n oneui.Node, mask uint64, always bool, get func() bool, set func(bool)) {
+func BindChecked(s *Scope, n oneui.NodeID, mask uint64, always bool, get func() bool, set func(bool)) {
 	last := prop(s, n, "checked", mask, always, func() string { return strconv.FormatBool(get()) })
 	l := s.Ctx.AddListener(n, "change", func(e *oneui.Event) {
 		*last = strconv.FormatBool(e.Checked)
@@ -157,7 +158,7 @@ func BindChecked(s *Scope, n oneui.Node, mask uint64, always bool, get func() bo
 }
 
 // Listen adds a handler for DOM events of type typ on n.
-func Listen(s *Scope, n oneui.Node, typ string, h func(*oneui.Event)) {
+func Listen(s *Scope, n oneui.NodeID, typ string, h func(*oneui.Event)) {
 	l := s.Ctx.AddListener(n, typ, h)
 	// A node that outlives its scope (template reload keeps unchanged elements) must not keep the
 	// old handler.
@@ -165,7 +166,60 @@ func Listen(s *Scope, n oneui.Node, typ string, h func(*oneui.Event)) {
 }
 
 // Ref binds an element reference to n.
-func Ref(s *Scope, r *oneui.Ref, n oneui.Node) { r.Bind(s.Ctx, n) }
+func Ref(s *Scope, r *oneui.ElementRef, n oneui.NodeID) { r.Bind(s.Ctx, n) }
 
-// Format renders a value of any type as text, with no locale.
-func Format(v any) string { return oneui.Format(v) }
+// Format renders a template value as text with no locale: nil is empty, a
+// bool is "true" or "false", integers are decimal, floats use the shortest
+// representation that round-trips, a fmt.Stringer or error uses its method,
+// anything else uses fmt.Sprint. Generated code uses it for {expr} text.
+func Format(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	case bool:
+		return strconv.FormatBool(x)
+	case int:
+		return strconv.Itoa(x)
+	case int8, int16, int32, int64:
+		return strconv.FormatInt(toInt64(x), 10)
+	case uint, uint8, uint16, uint32, uint64:
+		return strconv.FormatUint(toUint64(x), 10)
+	case float32:
+		return strconv.FormatFloat(float64(x), 'g', -1, 32)
+	case float64:
+		return strconv.FormatFloat(x, 'g', -1, 64)
+	case fmt.Stringer:
+		return x.String()
+	case error:
+		return x.Error()
+	}
+	return fmt.Sprint(v)
+}
+
+func toInt64(v any) int64 {
+	switch x := v.(type) {
+	case int8:
+		return int64(x)
+	case int16:
+		return int64(x)
+	case int32:
+		return int64(x)
+	}
+	return v.(int64)
+}
+
+func toUint64(v any) uint64 {
+	switch x := v.(type) {
+	case uint:
+		return uint64(x)
+	case uint8:
+		return uint64(x)
+	case uint16:
+		return uint64(x)
+	case uint32:
+		return uint64(x)
+	}
+	return v.(uint64)
+}

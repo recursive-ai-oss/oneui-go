@@ -17,11 +17,11 @@ type nodeChunk struct {
 }
 
 type nodeInfo struct {
-	parent, first, last, prev, next Node
+	parent, first, last, prev, next NodeID
 	live                            bool
 }
 
-func (t *nodeTable) get(id Node) *nodeInfo {
+func (t *nodeTable) get(id NodeID) *nodeInfo {
 	ci := int(id >> chunkBits)
 	if ci >= len(t.chunks) || t.chunks[ci] == nil {
 		return nil
@@ -29,7 +29,7 @@ func (t *nodeTable) get(id Node) *nodeInfo {
 	return &t.chunks[ci].nodes[id&(1<<chunkBits-1)]
 }
 
-func (t *nodeTable) add(id Node) {
+func (t *nodeTable) add(id NodeID) {
 	ci := int(id >> chunkBits)
 	for ci >= len(t.chunks) {
 		t.chunks = append(t.chunks, nil)
@@ -42,12 +42,12 @@ func (t *nodeTable) add(id Node) {
 	c.live++
 }
 
-func (t *nodeTable) alive(id Node) bool {
+func (t *nodeTable) alive(id NodeID) bool {
 	n := t.get(id)
 	return n != nil && n.live
 }
 
-func (t *nodeTable) unlink(id Node) {
+func (t *nodeTable) unlink(id NodeID) {
 	n := t.get(id)
 	if n == nil || n.parent == 0 {
 		return
@@ -69,7 +69,7 @@ func (t *nodeTable) unlink(id Node) {
 
 // link records child as a child of parent before the sibling before (0 for
 // the end). The sink's root container is tracked as a parent on first use.
-func (t *nodeTable) link(parent, child, before Node) {
+func (t *nodeTable) link(parent, child, before NodeID) {
 	c := t.get(child)
 	if c == nil || !c.live {
 		return
@@ -107,9 +107,9 @@ func (t *nodeTable) link(parent, child, before Node) {
 
 // kill unlinks id and marks it and its descendants dead, calling onDead for
 // each.
-func (t *nodeTable) kill(id Node, onDead func(Node)) {
+func (t *nodeTable) kill(id NodeID, onDead func(NodeID)) {
 	t.unlink(id)
-	stack := []Node{id}
+	stack := []NodeID{id}
 	for len(stack) > 0 {
 		x := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]

@@ -11,7 +11,7 @@ import (
 // SetViewport sets what [Document.ViewportSize] answers (innerWidth and
 // innerHeight, CSS px). The default is 0 by 0: the reference document has no
 // layout engine, so tests choose the geometry.
-func (d *Document) SetViewport(w, h float64) { d.viewport = changeset.Size{Width: w, Height: h} }
+func (d *Document) SetViewport(w, h float64) { d.viewport = changeset.Size{W: w, H: h} }
 
 // ViewportSize implements [changeset.Queries].
 func (d *Document) ViewportSize() changeset.Size { return d.viewport }
@@ -20,7 +20,7 @@ func (d *Document) ViewportSize() changeset.Size { return d.viewport }
 // coordinates. It returns an error wrapping [ErrNotFound] when nothing matches
 // and one wrapping [ErrSelector] for a bad selector.
 func (d *Document) SetBox(selector string, r changeset.Rect) error {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return err
 	}
@@ -28,8 +28,8 @@ func (d *Document) SetBox(selector string, r changeset.Rect) error {
 	return nil
 }
 
-// SetBoxOf gives n a border box.
-func (d *Document) SetBoxOf(n *Node, r changeset.Rect) { n.box = &r }
+// SetBox is [Document.SetBox] for a node already in hand.
+func (n *Node) SetBox(r changeset.Rect) { n.box = &r }
 
 // SetBoxResolver sets a function that answers boxes for elements that no
 // SetBox call named, for tests that move things. Nil removes it.
@@ -38,7 +38,7 @@ func (d *Document) SetBoxResolver(f func(*Node) (changeset.Rect, bool)) { d.reso
 // SetScrollMetrics sets the scroll offsets and extents of the first element
 // matching selector. Errors as for [Document.SetBox].
 func (d *Document) SetScrollMetrics(selector string, m changeset.ScrollMetrics) error {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return err
 	}
@@ -158,8 +158,8 @@ func (d *Document) scroll(n *Node, c changeset.Change) {
 				continue
 			}
 			m := p.metrics
-			dx := alignDelta(inline, e.X, e.Width, box.X, box.Width)
-			dy := alignDelta(block, e.Y, e.Height, box.Y, box.Height)
+			dx := alignDelta(inline, e.X, e.W, box.X, box.W)
+			dy := alignDelta(block, e.Y, e.H, box.Y, box.H)
 			nl := clampScroll(m.ScrollLeft+dx, m.ScrollWidth, m.ClientWidth)
 			nt := clampScroll(m.ScrollTop+dy, m.ScrollHeight, m.ClientHeight)
 			// The next container up sees the element where this scroll left it.

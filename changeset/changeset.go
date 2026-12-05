@@ -1,18 +1,3 @@
-// Package changeset defines the change-set protocol (version 3): the
-// backend-neutral stream of document mutations that components write and a
-// sink (the reference DOM, a native document or the browser) applies, together
-// with the events a sink reports back.
-//
-// A [ChangeSet] is applied atomically and in order. Node ids are allocated by
-// the producer, start at 2 and are never reused; [Root] (1) is the container
-// the sink owns. A node is created detached before anything mentions it, and
-// an [Insert] of a subtree always comes after the creation of every node in it.
-//
-// Two encodings are provided: JSON (the shape used across the OneApp conformance
-// kit and by bridges, see [ChangeSet.MarshalJSON]) and a compact binary form
-// ([ChangeSet.AppendBinary], [DecodeBinary]). Both decoders treat their input
-// as untrusted: sizes, counts and string lengths are bounded by [Limits] and a
-// malformed input is an error wrapping [ErrMalformed], never a panic.
 package changeset
 
 import (
@@ -31,7 +16,8 @@ const Version = 3
 // inserted into it.
 const Root NodeID = 1
 
-// FirstID is the first id a producer allocates.
+// FirstID is the first id a producer allocates, 2: 0 means "none" and 1 is
+// [Root], which the sink owns.
 const FirstID NodeID = 2
 
 // SVGNamespace is the namespace URI [CreateElementNS] carries for elements
@@ -203,7 +189,9 @@ type Change struct {
 	Value  string
 }
 
-// Behavior returns Other as a scroll behavior, for the scroll kinds.
+// Behavior returns Other as a typed scroll behavior, for the scroll kinds. The
+// constructors [NewScrollIntoView], [NewScrollTo] and [NewScrollBy] set it from
+// a [ScrollBehavior]; Other holds it because the wire form has no extra field.
 func (c Change) Behavior() ScrollBehavior { return ScrollBehavior(c.Other) }
 
 // ChangeSet is the changes of one batch. A sink applies the set atomically.

@@ -18,9 +18,9 @@ type Scheduler struct{}
 var _ oneui.Scheduler = Scheduler{}
 
 // Schedule runs fn once after delay (rounded down to whole milliseconds; a
-// negative delay is zero) and returns a function that cancels it. Cancelling is
-// safe more than once and after fn ran.
-func (Scheduler) Schedule(delay time.Duration, fn func()) (cancel func()) {
+// negative delay is zero) and returns the timer that cancels it. Stop reports
+// whether it prevented the call; it is safe more than once and after fn ran.
+func (Scheduler) Schedule(delay time.Duration, fn func()) *oneui.Timer {
 	if delay < 0 {
 		delay = 0
 	}
@@ -36,14 +36,15 @@ func (Scheduler) Schedule(delay time.Duration, fn func()) (cancel func()) {
 		return nil
 	})
 	id := js.Global().Call("setTimeout", f, delay.Milliseconds())
-	return func() {
+	return oneui.NewTimer(func() bool {
 		if done {
-			return
+			return false
 		}
 		done = true
 		js.Global().Call("clearTimeout", id)
 		f.Release()
-	}
+		return true
+	})
 }
 
 // ElementOption configures [Define].

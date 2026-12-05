@@ -1,12 +1,3 @@
-// Package dom is the reference document of the change-set protocol: an
-// in-memory DOM that applies [changeset.ChangeSet]s, validates them, answers
-// selector and accessibility queries and drives events the way a browser's
-// default actions would. Component tests use it instead of a real backend; it
-// is also the model other backends are checked against.
-//
-// A [Document] is not safe for concurrent use. It implements
-// [changeset.Sink] and [changeset.Queries]; wire it to a component context
-// with [Document.SetDispatcher].
 package dom
 
 import (
@@ -46,6 +37,8 @@ type Document struct {
 	resolver func(*Node) (changeset.Rect, bool)
 
 	selCache map[string]*Selector
+
+	maxCommits int
 }
 
 type sheet struct{ key, css string }
@@ -55,10 +48,21 @@ type queued struct {
 	ev   changeset.Event
 }
 
+// Option configures [New].
+type Option func(*Document)
+
+// WithMaxCommits bounds the change sets the document records for
+// [Document.Commits]; older ones are dropped first. Zero or less records none.
+// The default is 4096.
+func WithMaxCommits(n int) Option { return func(d *Document) { d.maxCommits = n } }
+
 // New returns an empty document holding only the root container.
-func New() *Document {
-	d := &Document{nodes: map[changeset.NodeID]*Node{}}
-	d.root = &Node{id: changeset.Root, tag: "#root"}
+func New(opts ...Option) *Document {
+	d := &Document{nodes: map[changeset.NodeID]*Node{}, maxCommits: 4096}
+	for _, o := range opts {
+		o(d)
+	}
+	d.root = &Node{id: changeset.Root, tag: "#root", doc: d}
 	d.nodes[changeset.Root] = d.root
 	d.maxID = changeset.Root
 	return d
@@ -101,7 +105,7 @@ func (d *Document) StyleSheets() []string {
 }
 
 // Commits returns a copy of every change set applied since the document was
-// created or [Document.ClearCommits] was last called (at most [MaxCommits]).
+// created or [Document.ClearCommits] was last called (at most the [WithMaxCommits] limit).
 func (d *Document) Commits() []changeset.ChangeSet {
 	return append([]changeset.ChangeSet(nil), d.commits...)
 }
@@ -109,10 +113,6 @@ func (d *Document) Commits() []changeset.ChangeSet {
 // ClearCommits forgets the recorded change sets. The sequence the document
 // expects next is not reset.
 func (d *Document) ClearCommits() { d.commits = nil }
-
-// MaxCommits bounds the change sets a document records; older ones are
-// dropped first. Zero or less records none. The default is 4096.
-var MaxCommits = 4096
 
 func (d *Document) fail(cs changeset.ChangeSet, i int, format string, a ...any) error {
 	e := &changeset.Error{Sequence: cs.Sequence, Index: i, Msg: fmt.Sprintf(format, a...)}
@@ -155,10 +155,10 @@ func (d *Document) Apply(cs changeset.ChangeSet) error {
 			break
 		}
 	}
-	if MaxCommits > 0 {
+	if d.maxCommits > 0 {
 		cp := changeset.ChangeSet{Version: cs.Version, Sequence: cs.Sequence, Changes: append([]changeset.Change(nil), cs.Changes...)}
-		if len(d.commits) >= MaxCommits {
-			d.commits = append(d.commits[:0], d.commits[len(d.commits)-MaxCommits+1:]...)
+		if len(d.commits) >= d.maxCommits {
+			d.commits = append(d.commits[:0], d.commits[len(d.commits)-d.maxCommits+1:]...)
 		}
 		d.commits = append(d.commits, cp)
 	}
@@ -181,7 +181,7 @@ func (d *Document) applyOne(cs changeset.ChangeSet, i int, focus *[]*Node) error
 		if c.Node <= d.maxID {
 			return d.fail(cs, i, "id %d reused or out of order (last %d)", c.Node, d.maxID)
 		}
-		n := &Node{id: c.Node}
+		n := &Node{id: c.Node, doc: d}
 		switch c.Kind {
 		case changeset.CreateText:
 			n.data = c.Value

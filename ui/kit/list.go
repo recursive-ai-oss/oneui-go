@@ -82,14 +82,19 @@ func NewList[T comparable](o ListOptions[T]) *List[T] {
 	return l
 }
 
-// TextList returns a [List] whose rows show text(item).
-func TextList[T comparable](items func() []T, text func(T) string, rowHeight ui.Length, onSelect, onActivate func(T, int), id string) *List[T] {
-	return NewList(ListOptions[T]{Items: items, Text: text, RowHeight: rowHeight, OnSelect: onSelect, OnActivate: onActivate, ID: id})
+// TextList returns a [List] whose rows show text(item). The other settings
+// (RowHeight, OnSelect, OnActivate, ID, RowIDPrefix) come from o; its Items,
+// Text, Build and Bind fields are ignored.
+func TextList[T comparable](items func() []T, text func(T) string, o ListOptions[T]) *List[T] {
+	o.Items, o.Text, o.Build, o.Bind = items, text, nil, nil
+	return NewList(o)
 }
 
-// VirtualList returns a [List] whose rows are built by build and filled by bind.
-func VirtualList[T comparable](items func() []T, build func() *ui.Element, bind func(*ui.Element, T, int), rowHeight ui.Length, onSelect, onActivate func(T, int), id string) *List[T] {
-	return NewList(ListOptions[T]{Items: items, Build: build, Bind: bind, RowHeight: rowHeight, OnSelect: onSelect, OnActivate: onActivate, ID: id})
+// VirtualList returns a [List] whose rows are built by build and filled by
+// bind. The other settings come from o, as for [TextList].
+func VirtualList[T comparable](items func() []T, build func() *ui.Element, bind func(*ui.Element, T, int), o ListOptions[T]) *List[T] {
+	o.Items, o.Text, o.Build, o.Bind = items, nil, build, bind
+	return NewList(o)
 }
 
 // Element returns the list's element.
@@ -346,8 +351,21 @@ type Table[T comparable] struct {
 	onSort  func(col int, desc bool)
 }
 
-// NewTable builds a [Table]. rows, rowHeight, the callbacks and id are as for [TextList].
-func NewTable[T comparable](cols []Column[T], rows func() []T, rowHeight ui.Length, onSort func(col int, desc bool), onSelect, onActivate func(T, int), id string) *Table[T] {
+// TableOptions are the optional settings of a [Table]. RowHeight, OnSelect,
+// OnActivate and ID are as for [ListOptions]; OnSort runs when a sortable
+// column header is activated, with the column and whether it is now
+// descending.
+type TableOptions[T comparable] struct {
+	RowHeight  ui.Length
+	OnSort     func(col int, desc bool)
+	OnSelect   func(item T, index int)
+	OnActivate func(item T, index int)
+	ID         string
+}
+
+// NewTable builds a [Table] of the columns over the rows that rows returns.
+func NewTable[T comparable](cols []Column[T], rows func() []T, o TableOptions[T]) *Table[T] {
+	rowHeight, onSort, onSelect, onActivate, id := o.RowHeight, o.OnSort, o.OnSelect, o.OnActivate, o.ID
 	t := &Table[T]{sortCol: -1, onSort: onSort}
 	t.el = ui.NewElement("Table").SetRole("table").Column()
 	if id != "" {

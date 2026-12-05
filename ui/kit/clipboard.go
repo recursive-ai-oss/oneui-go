@@ -1,8 +1,3 @@
-// Package kit is the component kit built on the retained tree: buttons,
-// toggles, radio groups, sliders, steppers, dropdowns, tabs, dialogs, lists,
-// tables, scroll views and text inputs, a light and a dark theme, input
-// glyphs and tooltips. Every widget is a [ui.Element] subtree built from
-// public tree API, so applications can build their own beside them.
 package kit
 
 import (
@@ -41,50 +36,36 @@ func (m *MemoryClipboard) SetText(s string) {
 	m.mu.Unlock()
 }
 
-var (
-	defaultMu        sync.Mutex
-	defaultClipboard Clipboard = &MemoryClipboard{}
-	treeClipboards             = map[*ui.Tree]Clipboard{}
-)
-
-// DefaultClipboard returns the clipboard fields use when neither the field
-// nor its tree names one. It starts as a [MemoryClipboard].
-func DefaultClipboard() Clipboard {
-	defaultMu.Lock()
-	defer defaultMu.Unlock()
-	return defaultClipboard
+// clipboards is what a [Host] stores in its tree for the fields in it.
+type clipboards struct {
+	def  Clipboard // the host's default
+	tree Clipboard // set with Host.SetTreeClipboard; wins over def
 }
 
-// SetDefaultClipboard replaces the process-wide default clipboard.
-func SetDefaultClipboard(c Clipboard) {
-	defaultMu.Lock()
-	defaultClipboard = c
-	defaultMu.Unlock()
-}
+type clipKey struct{}
 
-// SetTreeClipboard makes c the clipboard of every field in the tree that
-// names none of its own; a later call replaces the earlier one. A nil c
-// removes the tree's clipboard. The association lasts as long as the process
-// keeps the tree, so hosts call it once when they create the tree.
-func SetTreeClipboard(t *ui.Tree, c Clipboard) {
-	defaultMu.Lock()
-	defer defaultMu.Unlock()
-	if c == nil {
-		delete(treeClipboards, t)
-		return
-	}
-	treeClipboards[t] = c
-}
-
-// clipboardFor resolves a field's clipboard: its own, else its tree's, else the default.
+// clipboardFor resolves a field's clipboard: its own, else its tree's, else
+// the host's default. A tree with no [Host] gives its fields one private
+// [MemoryClipboard], so copy and paste still work inside the tree.
 func clipboardFor(own Clipboard, t *ui.Tree) Clipboard {
 	if own != nil {
 		return own
 	}
-	defaultMu.Lock()
-	defer defaultMu.Unlock()
-	if c, ok := treeClipboards[t]; ok {
-		return c
+	if t == nil {
+		return &MemoryClipboard{}
 	}
-	return defaultClipboard
+	cs := clipboardsOf(t)
+	if cs.tree != nil {
+		return cs.tree
+	}
+	return cs.def
+}
+
+func clipboardsOf(t *ui.Tree) *clipboards {
+	cs, _ := t.Value(clipKey{}).(*clipboards)
+	if cs == nil {
+		cs = &clipboards{def: &MemoryClipboard{}}
+		t.SetValue(clipKey{}, cs)
+	}
+	return cs
 }

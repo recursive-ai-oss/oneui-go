@@ -31,7 +31,7 @@ func Install() (err error) {
 			err = fmt.Errorf("browser: installing the script failed (load oneui-browser.js with a script tag when the page forbids eval): %v", r)
 		}
 	}()
-	js.Global().Get("Function").New(Glue).Invoke()
+	js.Global().Get("Function").New(Glue()).Invoke()
 	if !js.Global().Get("oneuiBrowser").Truthy() {
 		return errors.New("browser: the script did not define oneuiBrowser")
 	}
@@ -51,10 +51,10 @@ type config struct {
 // which runs on the page's timers.
 func WithScheduler(s oneui.Scheduler) Option { return func(c *config) { c.sched = s } }
 
-// WithDiagnostics sets the function that receives problems the runtime cannot
+// WithErrorHandler sets the function that receives problems the runtime cannot
 // return to a caller: a set the page refused, a malformed event, an event for a
 // node with no listener. The default writes them to console.error.
-func WithDiagnostics(f func(error)) Option { return func(c *config) { c.diag = f } }
+func WithErrorHandler(f func(error)) Option { return func(c *config) { c.diag = f } }
 
 // WithContextOptions passes options to [oneui.New] after the ones this package
 // sets, so they win.
@@ -189,13 +189,13 @@ func (h *Host) BoundingClientRect(n changeset.NodeID) (changeset.Rect, bool) {
 	if v.IsNull() {
 		return changeset.Rect{}, false
 	}
-	return changeset.Rect{X: v.Index(0).Float(), Y: v.Index(1).Float(), Width: v.Index(2).Float(), Height: v.Index(3).Float()}, true
+	return changeset.Rect{X: v.Index(0).Float(), Y: v.Index(1).Float(), W: v.Index(2).Float(), H: v.Index(3).Float()}, true
 }
 
 // ViewportSize implements [changeset.Queries]: innerWidth and innerHeight.
 func (h *Host) ViewportSize() changeset.Size {
 	v := h.h.Call("viewport")
-	return changeset.Size{Width: v.Index(0).Float(), Height: v.Index(1).Float()}
+	return changeset.Size{W: v.Index(0).Float(), H: v.Index(1).Float()}
 }
 
 // ScrollMetrics implements [changeset.Queries] with the element's scroll and
@@ -246,13 +246,13 @@ func NewContext(root js.Value, opts ...Option) (*oneui.Context, *Host, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	ctxOpts := append([]oneui.Option{oneui.WithScheduler(c.sched), oneui.WithDiagnostics(c.diag)}, c.ctxOpts...)
-	ctx := oneui.New(h, ctxOpts...)
-	h.SetDispatcher(ctx)
+	ctxOpts := append([]oneui.Option{oneui.WithScheduler(c.sched), oneui.WithErrorHandler(c.diag)}, c.ctxOpts...)
+	ctx := oneui.New(h, ctxOpts...) // connects h to the context's event dispatch
 	return ctx, h, nil
 }
 
 // App is a component running in a page: its context, host and the component.
+// Mount returns it with every field set; the zero App is not valid.
 type App struct {
 	// Context is the runtime the component is mounted in.
 	Context *oneui.Context

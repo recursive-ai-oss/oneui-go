@@ -113,11 +113,9 @@ func TestTextInputClusters(t *testing.T) {
 
 func TestTextInputClipboardPrecedence(t *testing.T) {
 	own, tree, def := &MemoryClipboard{}, &MemoryClipboard{}, &MemoryClipboard{}
-	old := DefaultClipboard()
-	SetDefaultClipboard(def)
-	defer SetDefaultClipboard(old)
 
 	tr, h, scr := newHost(t)
+	h.SetClipboard(def)
 	a := NewTextInput(TextInputOptions{ID: "a", Clipboard: own})
 	b := NewTextInput(TextInputOptions{ID: "b"})
 	_ = scr.Add(a.Element(), b.Element())
@@ -132,14 +130,14 @@ func TestTextInputClipboardPrecedence(t *testing.T) {
 		t.Errorf("explicit clipboard %q", s)
 	}
 	if s, _ := def.Text(); s != "x" {
-		t.Errorf("default clipboard %q", s)
+		t.Errorf("host clipboard %q", s)
 	}
-	SetTreeClipboard(tr, tree)
+	h.SetTreeClipboard(tree)
 	b.Copy()
 	if s, ok := tree.Text(); !ok || s != "x" {
 		t.Errorf("tree clipboard %q %v", s, ok)
 	}
-	SetTreeClipboard(tr, nil)
+	h.SetTreeClipboard(nil)
 }
 
 func TestTextInputPasswordAndValidate(t *testing.T) {
@@ -196,8 +194,8 @@ func TestTextInputCaretGeometry(t *testing.T) {
 func TestListFocusSelectsFirst(t *testing.T) {
 	tr, h, scr := newHost(t)
 	var sel []int
-	l := TextList(func() []string { return []string{"a", "b", "c"} }, func(s string) string { return s }, ui.Px(20),
-		func(_ string, i int) { sel = append(sel, i) }, nil, "ls")
+	l := TextList(func() []string { return []string{"a", "b", "c"} }, func(s string) string { return s },
+		ListOptions[string]{RowHeight: ui.Px(20), OnSelect: func(_ string, i int) { sel = append(sel, i) }, ID: "ls"})
 	_ = scr.Add(l.Element())
 	tr.Update()
 	tr.Focus(l.Element())
@@ -213,8 +211,8 @@ func TestListFocusSelectsFirst(t *testing.T) {
 func TestTabsFocusLeavesHiddenPage(t *testing.T) {
 	tr, h, scr := newHost(t)
 	sel := 0
-	inp := Button("in page", func() {}, "inp", ButtonNormal)
-	_ = scr.Add(Tabs([]TabPage{{Title: "One", Content: inp}, {Title: "Two", Content: ui.Label("b")}}, func() int { return sel }, func(i int) { sel = i }, "t"))
+	inp := Button("in page", func() {}, ID("inp"))
+	_ = scr.Add(Tabs([]TabPage{{Title: "One", Content: inp}, {Title: "Two", Content: ui.Label("b")}}, func() int { return sel }, func(i int) { sel = i }, ID("t")))
 	tr.Update()
 	tr.Focus(inp)
 	press(h, "PageDown", ui.ModCtrl)
@@ -252,7 +250,7 @@ func BenchmarkListScroll(b *testing.B) {
 	for i := range items {
 		items[i] = "item"
 	}
-	l := TextList(func() []string { return items }, func(s string) string { return s }, ui.Px(24), nil, nil, "ls")
+	l := TextList(func() []string { return items }, func(s string) string { return s }, ListOptions[string]{RowHeight: ui.Px(24), ID: "ls"})
 	_ = scr.Add(l.Element().Height(ui.Px(400)))
 	tr.Update()
 	tr.Focus(l.Element())
@@ -269,7 +267,7 @@ func BenchmarkTableUpdate(b *testing.B) {
 		rows[i] = "r"
 	}
 	tb := NewTable([]Column[string]{{Title: "A", Cell: func(s string) string { return s }, Width: FlexWidth(1)}, {Title: "B", Cell: func(s string) string { return s }, Width: FixedWidth(ui.Px(80))}},
-		func() []string { return rows }, ui.Px(24), nil, nil, nil, "tb")
+		func() []string { return rows }, TableOptions[string]{RowHeight: ui.Px(24), ID: "tb"})
 	_ = scr.Add(tb.Element().Height(ui.Px(400)))
 	tr.Update()
 	b.ReportAllocs()
@@ -282,7 +280,7 @@ func Example_textInput() {
 	tr := ui.NewTree(ui.MonospaceMeasurer{})
 	host := NewHost(tr, Theme(Light()))
 	name := ""
-	f := TextField(func() string { return name }, func(s string) { name = s }, "Your name", "name")
+	f := TextField(func() string { return name }, func(s string) { name = s }, Placeholder("Your name"), ID("name"))
 	_ = tr.Root().Add(f.Element())
 	_ = tr.SetViewport(400, 100, 1)
 	tr.Update()
@@ -292,4 +290,27 @@ func Example_textInput() {
 	host.Dispatch(&ui.Event{Kind: ui.TextInput, Text: "e"})
 	fmt.Println(name, f.CaretIndex())
 	// Output: Ade 3
+}
+
+// A button and a toggle over a flag: the required arguments come first, the
+// optional ones are options.
+func ExampleToggle() {
+	tr := ui.NewTree(ui.MonospaceMeasurer{})
+	host := NewHost(tr, Theme(Dark()), WithClipboard(&MemoryClipboard{}))
+	on := false
+	t := Toggle("Notifications", func() bool { return on }, func(v bool) { on = v }, ID("notify"))
+	_ = tr.Root().Add(t, Button("Save", func() { fmt.Println("saved", on) }, ID("save"), Kind(ButtonPrimary)))
+	_ = tr.SetViewport(400, 100, 1)
+	tr.Update()
+	click := func(id string) {
+		e := tr.Find(id)
+		r := e.Bounds()
+		x, y := r.X+r.W/2, r.Y+r.H/2
+		host.Dispatch(&ui.Event{Kind: ui.PointerMove, X: x, Y: y})
+		host.Dispatch(&ui.Event{Kind: ui.PointerDown, X: x, Y: y})
+		host.Dispatch(&ui.Event{Kind: ui.PointerUp, X: x, Y: y})
+	}
+	click("notify")
+	click("save")
+	// Output: saved true
 }

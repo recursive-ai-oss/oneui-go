@@ -1,4 +1,4 @@
-package gen
+package compiler
 
 import (
 	"go/ast"
@@ -315,7 +315,7 @@ func (k *checker) listener(e *Elem, a *template.Attr, event string, eventPos tem
 	case len(m.Params) == 1 && (m.Params[0].TypeName == payload || m.Params[0].TypeName == "DomEvent" || m.Params[0].TypeName == "Event"):
 		l.Payload = true
 	default:
-		k.diagPos("OUI0022", a.ValuePos, "handler %s must be func() or take the event payload %s", name, payload)
+		k.diagPos("OUI0022", a.ValuePos, "handler %s must be func() or take the event: func(e *oneui.Event); a parameter type named for another kind of event (%s is the kind of %s) is rejected", name, payload, event)
 		return
 	}
 	e.Listen = append(e.Listen, l)
@@ -452,9 +452,9 @@ func (k *checker) styleAttr(e *Elem, a *template.Attr) {
 		sb.WriteString(p.Lit)
 	}
 	text := sb.String()
-	decls, errs := template.ParseInline(text)
-	for _, er := range errs {
-		k.diagAtValue(a, er.Pos.Offset, er.ID, er.Msg)
+	decls, perr := template.ParseInline(text)
+	for _, er := range template.Errors(perr) {
+		k.diagAtValue(a, er.Offset, er.ID, er.Msg)
 	}
 	for _, d := range decls {
 		if id, msg := template.CheckDecl(d.Name, d.Value); id != "" {

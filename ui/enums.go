@@ -112,10 +112,10 @@ type BoxSizing uint8
 
 // BoxSizing values.
 const (
-	// BorderBox makes width and height include padding and border (default).
-	BorderBox BoxSizing = iota
-	// ContentBox makes width and height the content size alone.
-	ContentBox
+	// BoxSizingBorder makes width and height include padding and border (default).
+	BoxSizingBorder BoxSizing = iota
+	// BoxSizingContent makes width and height the content size alone.
+	BoxSizingContent
 )
 
 var boxSizingNames = []string{"BorderBox", "ContentBox"}

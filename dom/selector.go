@@ -79,13 +79,13 @@ const (
 // SelectorError is a selector syntax error. It wraps [ErrSelector].
 type SelectorError struct {
 	Selector string
-	Pos      int // byte offset of the problem
+	Offset   int // byte offset of the problem in Selector
 	Msg      string
 }
 
 // Error implements error.
 func (e *SelectorError) Error() string {
-	return fmt.Sprintf("dom: invalid selector %q at byte %d: %s", e.Selector, e.Pos, e.Msg)
+	return fmt.Sprintf("dom: invalid selector %q at byte %d: %s", e.Selector, e.Offset, e.Msg)
 }
 
 // Unwrap returns [ErrSelector].
@@ -107,13 +107,13 @@ type selParser struct {
 }
 
 func (p *selParser) err(pos int, format string, a ...any) error {
-	return &SelectorError{Selector: p.src, Pos: pos, Msg: fmt.Sprintf(format, a...)}
+	return &SelectorError{Selector: p.src, Offset: pos, Msg: fmt.Sprintf(format, a...)}
 }
 
 // Compile parses a selector list. The error is a *[SelectorError].
 func Compile(selector string) (*Selector, error) {
 	if len(selector) > maxSelectorLen {
-		return nil, &SelectorError{Selector: selector[:32] + "...", Pos: 0, Msg: "selector too long"}
+		return nil, &SelectorError{Selector: selector[:32] + "...", Offset: 0, Msg: "selector too long"}
 	}
 	p := &selParser{src: selector}
 	list, end, err := p.list(0, false)

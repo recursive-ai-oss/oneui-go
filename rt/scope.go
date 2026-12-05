@@ -1,7 +1,11 @@
-// Package rt is the small support library that code written by `oneui
-// generate` calls. It is public because generated code lives in your package,
-// but it is not an authoring API: its shape follows what the generator needs
-// and can change between releases.
+// Package rt is the support library that code written by `oneui generate`
+// calls. It is for generated code only: it is public because generated files
+// live in your package, but it is outside the compatibility promise of the
+// module. Its shape follows what the generator needs, it is versioned together
+// with the generator ([RuntimeVersion]), and a minor release may change it.
+// Regenerate (go generate) after upgrading; a generated file built against a
+// runtime of another version stops at start-up with an error that says so.
+// Nothing here is meant to be called from application code.
 //
 // A [Scope] is a region of a component's UI with its own bindings: the
 // component's top level, each branch of an if block, each row of an each
@@ -19,6 +23,33 @@ import (
 	"recursiveai.org/go/oneui"
 )
 
+// RuntimeVersion is the version of the contract between generated code and
+// this package. The generator writes it into every generated file and the
+// file checks it with [Require] when the program starts.
+const RuntimeVersion = 1
+
+// Require stops the program with a clear message when a generated file was
+// written for another runtime version than the one linked in. file names the
+// generated file. Generated files call it from init.
+func Require(version int, file string) {
+	if version != RuntimeVersion {
+		panic(fmt.Sprintf("oneui: %s was generated for runtime version %d but this program links version %d; run go generate again", file, version, RuntimeVersion))
+	}
+}
+
+// Update runs the update scope of a generated component: it is the body of
+// every generated Update. c is the component (any value with the Runtime
+// method of [oneui.Base]). It panics with a message naming the component when
+// its runtime slot does not hold the scope its Build stored, which happens
+// when application code overwrote it with SetRuntime.
+func Update(c interface{ Runtime() any }, dirty uint64) {
+	s, ok := c.Runtime().(*Scope)
+	if !ok {
+		panic(fmt.Sprintf("oneui: component %T has no update scope: Update ran before Build, or SetRuntime replaced the value generated code keeps there", c))
+	}
+	s.Run(dirty)
+}
+
 // RowBit is the pseudo state bit set while a row of an each block runs after
 // its item or index may have changed. A binding that reads a row variable
 // includes it in its mask. State fields use bits 0 to 62.
@@ -32,24 +63,24 @@ type bind struct {
 
 // extent is anything that can list the top-level nodes it currently owns, in
 // document order: a scope, an if block, an each block.
-type extent interface{ Nodes() []oneui.Node }
+type extent interface{ Nodes() []oneui.NodeID }
 
 type entry struct {
-	node oneui.Node
+	node oneui.NodeID
 	ext  extent
 }
 
 // SlotFill builds the content a parent passes into a slot. It creates the
 // nodes in parent before the sibling before, in a scope of the declaring
 // component, and returns that scope.
-type SlotFill func(parent, before oneui.Node) *Scope
+type SlotFill func(parent, before oneui.NodeID) *Scope
 
 // Slots maps slot names to their content; the default slot is "".
 type Slots map[string]SlotFill
 
 // SetSlots stores the slot content a parent passes to a child component. Call
 // it before the child is mounted.
-func SetSlots(child interface{ SetAux(any) }, slots Slots) { child.SetAux(slots) }
+func SetSlots(child interface{ SetRuntime(any) }, slots Slots) { child.SetRuntime(slots) }
 
 // Scope is a region of the UI with its own bindings. Create the root scope of
 // a component with [NewScope] in its Build.
@@ -70,7 +101,7 @@ type Scope struct {
 	comps    []oneui.Component
 	cleanups []func()
 	slots    Slots
-	loose    []oneui.Node // anchors of blocks that are not at the top of the scope
+	loose    []oneui.NodeID // anchors of blocks that are not at the top of the scope
 	dead     bool
 }
 
@@ -81,18 +112,18 @@ type Scope struct {
 func NewScope(ctx *oneui.Context, owner *oneui.Base) *Scope {
 	s := &Scope{Ctx: ctx, Owner: owner}
 	s.root = s
-	if sl, ok := owner.Aux().(Slots); ok {
+	if sl, ok := owner.Runtime().(Slots); ok {
 		s.slots = sl
 	}
-	owner.SetAux(s)
+	owner.SetRuntime(s)
 	owner.AtDispose(s.Dispose)
 	return s
 }
 
 // ScopeOf returns the root scope of a mounted generated component, or nil.
 func ScopeOf(c oneui.Component) *Scope {
-	if a, ok := c.(interface{ Aux() any }); ok {
-		s, _ := a.Aux().(*Scope)
+	if a, ok := c.(interface{ Runtime() any }); ok {
+		s, _ := a.Runtime().(*Scope)
 		return s
 	}
 	return nil
@@ -150,21 +181,21 @@ func (s *Scope) add(mask uint64, always bool, fn func()) {
 
 // Place inserts a top-level node of the scope. Nodes that are not at the top
 // of a scope are inserted with Context.Insert.
-func (s *Scope) Place(parent, n, before oneui.Node) {
+func (s *Scope) Place(parent, n, before oneui.NodeID) {
 	s.Ctx.Insert(parent, n, before)
 	s.ents = append(s.ents, entry{node: n})
 }
 
 // Keep records a node that is already in the document as a top-level node of the scope, so that
 // unmounting the scope removes it. Template reload uses it for elements it carries over.
-func (s *Scope) Keep(n oneui.Node) { s.ents = append(s.ents, entry{node: n}) }
+func (s *Scope) Keep(n oneui.NodeID) { s.ents = append(s.ents, entry{node: n}) }
 
 // placeExt records a block that owns top-level nodes of the scope.
 func (s *Scope) placeExt(e extent) { s.ents = append(s.ents, entry{ext: e}) }
 
 // Nodes lists the top-level nodes the scope owns now, in order.
-func (s *Scope) Nodes() []oneui.Node {
-	var out []oneui.Node
+func (s *Scope) Nodes() []oneui.NodeID {
+	var out []oneui.NodeID
 	for _, e := range s.ents {
 		if e.ext != nil {
 			out = append(out, e.ext.Nodes()...)
@@ -182,7 +213,7 @@ func (s *Scope) Dispose() { s.DisposeKeeping(nil) }
 // DisposeKeeping is Dispose, except that top-level nodes for which keep reports true stay in the
 // document. Template reload uses it to carry the nodes of unchanged elements, with their typed text,
 // focus and scroll position, into the rebuilt tree.
-func (s *Scope) DisposeKeeping(keep func(oneui.Node) bool) {
+func (s *Scope) DisposeKeeping(keep func(oneui.NodeID) bool) {
 	if s.dead {
 		return
 	}
@@ -236,8 +267,8 @@ func (s *Scope) Components() []oneui.Component {
 
 // Mount mounts a child component into parent before the sibling before. top
 // says the component is at the top of the scope.
-func (s *Scope) Mount(child oneui.Component, parent, before oneui.Node, top bool) {
-	if err := s.Owner.Mount(child, parent, before); err != nil {
+func (s *Scope) Mount(parent oneui.NodeID, child oneui.Component, before oneui.NodeID, top bool) {
+	if err := s.Owner.Mount(parent, child, before); err != nil {
 		s.Ctx.Report(err)
 		return
 	}
@@ -249,7 +280,7 @@ func (s *Scope) Mount(child oneui.Component, parent, before oneui.Node, top bool
 
 type compExtent struct{ c oneui.Component }
 
-func (e compExtent) Nodes() []oneui.Node {
+func (e compExtent) Nodes() []oneui.NodeID {
 	if cs := ScopeOf(e.c); cs != nil {
 		return cs.Nodes()
 	}
@@ -258,7 +289,7 @@ func (e compExtent) Nodes() []oneui.Node {
 
 // Slot renders the content a parent passed for the named slot, or fallback
 // when there is none. top says the slot is at the top of the scope.
-func (s *Scope) Slot(name string, parent, before oneui.Node, top bool, fallback func()) {
+func (s *Scope) Slot(name string, parent, before oneui.NodeID, top bool, fallback func()) {
 	fill, ok := s.slots[name]
 	if !ok {
 		fallback()
@@ -278,14 +309,14 @@ func (s *Scope) Slot(name string, parent, before oneui.Node, top bool, fallback 
 
 type ifBlock struct {
 	s        *Scope
-	parent   oneui.Node
-	anchor   oneui.Node
-	branches []func(*Scope, oneui.Node, oneui.Node)
+	parent   oneui.NodeID
+	anchor   oneui.NodeID
+	branches []func(*Scope, oneui.NodeID, oneui.NodeID)
 	cur      int
 	sub      *Scope
 }
 
-func (b *ifBlock) Nodes() []oneui.Node {
+func (b *ifBlock) Nodes() []oneui.NodeID {
 	if b.sub != nil {
 		return b.sub.Nodes()
 	}
@@ -312,7 +343,7 @@ func (b *ifBlock) show(i int) {
 // of mask is dirty. A branch builds its nodes into the parent it is given
 // before the sibling it is given, placing its top-level nodes with its scope.
 // An empty text node marks the end of the block.
-func If(s *Scope, parent, before oneui.Node, top bool, mask uint64, always bool, pick func() int, branches ...func(*Scope, oneui.Node, oneui.Node)) {
+func If(s *Scope, parent, before oneui.NodeID, top bool, mask uint64, always bool, pick func() int, branches ...func(*Scope, oneui.NodeID, oneui.NodeID)) {
 	anchor := s.Ctx.CreateText("")
 	b := &ifBlock{s: s, parent: parent, anchor: anchor, branches: branches, cur: -1}
 	if top {
@@ -338,15 +369,15 @@ type Row[T any] struct {
 
 type eachBlock[K comparable, T any] struct {
 	s      *Scope
-	parent oneui.Node
-	end    oneui.Node
+	parent oneui.NodeID
+	end    oneui.NodeID
 	rows   *oneui.Rows[K, *Row[T]]
 	items  []T
-	build  func(*Scope, *Row[T], oneui.Node, oneui.Node)
+	build  func(*Scope, *Row[T], oneui.NodeID, oneui.NodeID)
 }
 
-func (e *eachBlock[K, T]) Nodes() []oneui.Node {
-	var out []oneui.Node
+func (e *eachBlock[K, T]) Nodes() []oneui.NodeID {
+	var out []oneui.NodeID
 	for i := 0; i < e.rows.Len(); i++ {
 		out = append(out, e.rows.Row(i).Scope.Nodes()...)
 	}
@@ -359,13 +390,13 @@ func (e *eachBlock[K, T]) Nodes() []oneui.Node {
 // re-read when a bit of mask is dirty. build creates one row's nodes into the
 // parent before the sibling it is given. An empty text node marks the end of
 // the block.
-func Each[K comparable, T any](s *Scope, parent, before oneui.Node, top bool, mask uint64, always bool,
-	items func() []T, key func(T, int) K, build func(*Scope, *Row[T], oneui.Node, oneui.Node)) {
+func Each[K comparable, T any](s *Scope, parent, before oneui.NodeID, top bool, mask uint64, always bool,
+	items func() []T, key func(T, int) K, build func(*Scope, *Row[T], oneui.NodeID, oneui.NodeID)) {
 	end := s.Ctx.CreateText("")
 	e := &eachBlock[K, T]{s: s, parent: parent, end: end, build: build}
 	ctx := s.Ctx
 	e.rows = oneui.NewRows(oneui.RowOps[K, *Row[T]]{
-		Create: func(index int, k K, before oneui.Node) *Row[T] {
+		Create: func(index int, k K, before oneui.NodeID) *Row[T] {
 			row := &Row[T]{Item: e.items[index], Index: index}
 			row.Scope = s.Sub()
 			build(row.Scope, row, parent, before)
@@ -374,13 +405,13 @@ func Each[K comparable, T any](s *Scope, parent, before oneui.Node, top bool, ma
 			}
 			return row
 		},
-		Move: func(row *Row[T], before oneui.Node) {
+		Move: func(row *Row[T], before oneui.NodeID) {
 			for _, n := range row.Scope.Nodes() {
 				ctx.Move(parent, n, before)
 			}
 		},
 		Remove: func(row *Row[T]) { row.Scope.Dispose() },
-		First:  func(row *Row[T]) oneui.Node { return row.Scope.Nodes()[0] },
+		First:  func(row *Row[T]) oneui.NodeID { return row.Scope.Nodes()[0] },
 	}, end)
 	if top {
 		s.placeExt(e)

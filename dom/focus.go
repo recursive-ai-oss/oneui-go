@@ -1,6 +1,7 @@
 package dom
 
 import (
+	"errors"
 	"sort"
 	"strconv"
 	"strings"
@@ -137,10 +138,13 @@ func (d *Document) Active() *Node { return d.active }
 // element. A selector matching nothing answers false.
 func (d *Document) IsFocused(selector string) (bool, error) {
 	n, err := d.Query(selector)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
-	return n != nil && n == d.active, nil
+	return n == d.active, nil
 }
 
 func (d *Document) focusNode(n *Node) {
@@ -175,7 +179,7 @@ func (d *Document) blurNode(n *Node) {
 // focusin to listeners. It returns an error wrapping [ErrNotFound] when
 // nothing matches.
 func (d *Document) Focus(selector string) error {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return err
 	}
@@ -186,7 +190,7 @@ func (d *Document) Focus(selector string) error {
 
 // Blur removes focus from the first element matching selector if it has it.
 func (d *Document) Blur(selector string) error {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return err
 	}
@@ -202,18 +206,18 @@ func (d *Document) emit(n *Node, ev changeset.Event) {
 	d.events = append(d.events, queued{n, ev})
 }
 
-// batch opens a batch on a dispatcher that has them and returns the function that closes it.
-// The handlers an event, or one user action's run of events, reaches change state together, and
-// the consequences go out as a single change set, as when a browser runs them in one task.
-func (d *Document) batch() func() {
-	if b, ok := d.dispatcher.(interface {
-		BeginBatch()
-		EndBatch()
-	}); ok {
-		b.BeginBatch()
-		return b.EndBatch
+// batcher is what a dispatcher with batches offers; a component context does (Context.Batch).
+type batcher interface{ Batch(fn func()) }
+
+// inBatch runs fn in a batch of a dispatcher that has them. The handlers an event, or one user
+// action's run of events, reach change state together, and the consequences go out as a single
+// change set, as when a browser runs them in one task.
+func (d *Document) inBatch(fn func()) {
+	if b, ok := d.dispatcher.(batcher); ok {
+		b.Batch(fn)
+		return
 	}
-	return func() {}
+	fn()
 }
 
 // flushEvents delivers queued events in order. It is not re-entered: a handler
@@ -224,12 +228,13 @@ func (d *Document) flushEvents() {
 	}
 	d.flushing = true
 	defer func() { d.flushing = false }()
-	defer d.batch()()
-	for len(d.events) > 0 {
-		q := d.events[0]
-		d.events = d.events[1:]
-		d.deliver(q.node, q.ev)
-	}
+	d.inBatch(func() {
+		for len(d.events) > 0 {
+			q := d.events[0]
+			d.events = d.events[1:]
+			d.deliver(q.node, q.ev)
+		}
+	})
 }
 
 // deliver runs an event along its path and reports whether a listener
@@ -261,24 +266,26 @@ func (d *Document) deliver(n *Node, ev changeset.Event) (prevented bool) {
 // fire raises an event and delivers it at once, including events queued
 // before it, so order is kept.
 func (d *Document) fire(n *Node, ev changeset.Event) (prevented bool) {
-	defer d.batch()()
-	d.flushEvents()
-	return d.deliver(n, ev)
+	d.inBatch(func() {
+		d.flushEvents()
+		prevented = d.deliver(n, ev)
+	})
+	return prevented
 }
 
 // Dispatch delivers ev to the first element matching selector and up its
 // ancestors, to each listener of that type, as a sink would. It returns
 // whether a listener called PreventDefault. It runs no default action.
 func (d *Document) Dispatch(selector string, ev changeset.Event) (prevented bool, err error) {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return false, err
 	}
 	return d.fire(n, ev), nil
 }
 
-// DispatchTo is [Document.Dispatch] for a node already in hand.
-func (d *Document) DispatchTo(n *Node, ev changeset.Event) (prevented bool) { return d.fire(n, ev) }
+// Dispatch is [Document.Dispatch] for a node already in hand.
+func (n *Node) Dispatch(ev changeset.Event) (prevented bool) { return n.doc.fire(n, ev) }
 
 // Click does what a click on the first element matching selector does in a
 // browser, minus pointer geometry: the nearest focusable ancestor-or-self
@@ -287,16 +294,17 @@ func (d *Document) DispatchTo(n *Node, ev changeset.Event) (prevented bool) { re
 // cleared), each followed by input and change events, and a label focuses and
 // clicks its control. A disabled control ignores the click entirely.
 func (d *Document) Click(selector string) error {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return err
 	}
-	d.ClickNode(n)
+	n.Click()
 	return nil
 }
 
-// ClickNode is [Document.Click] for a node already in hand.
-func (d *Document) ClickNode(n *Node) {
+// Click is [Document.Click] for a node already in hand.
+func (n *Node) Click() {
+	d := n.doc
 	for x := n; x != nil; x = x.parent {
 		if isFormControl(x) && isDisabled(x) {
 			return
@@ -437,16 +445,17 @@ func (d *Document) labelControl(l *Node) *Node {
 // carrying the value and, when change is true, a change event. It returns an
 // error wrapping [ErrNotFound] when nothing matches.
 func (d *Document) Input(selector, value string, change bool) error {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return err
 	}
-	d.InputNode(n, value, change)
+	n.Input(value, change)
 	return nil
 }
 
-// InputNode is [Document.Input] for a node already in hand.
-func (d *Document) InputNode(n *Node, value string, change bool) {
+// Input is [Document.Input] for a node already in hand.
+func (n *Node) Input(value string, change bool) {
+	d := n.doc
 	n.props.set("value", value)
 	d.fire(n, changeset.Event{Type: "input", Value: value})
 	if change {
@@ -468,7 +477,7 @@ func (d *Document) Press(key string, mods changeset.Modifiers) {
 // PressOn is [Document.Press] aimed at the first element matching selector,
 // focused or not.
 func (d *Document) PressOn(selector, key string, mods changeset.Modifiers) error {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return err
 	}

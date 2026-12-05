@@ -6,9 +6,6 @@ import (
 	"strings"
 )
 
-// BoxSizingContent is the content-box value of [BoxSizing] under the name layout uses.
-const BoxSizingContent = BoxSizing(1)
-
 type sheetRule struct {
 	sel   complexSel
 	spec  int
@@ -72,6 +69,7 @@ type Tree struct {
 	focused, hovered, captor, pressedOn *Element
 	pendingFocus                        *Element
 	cursor                              CursorShape
+	values                              map[any]any
 
 	// Tweens drives animations tied to this tree; [Tree.Advance] steps it.
 	Tweens *TweenSet
@@ -95,6 +93,24 @@ func NewTree(m TextMeasurer) *Tree {
 	t.root.tree = t
 	return t
 }
+
+// SetValue stores a value in the tree under key, for layers built on the tree
+// (the widget kit keeps its clipboards here). Like context.WithValue, use an
+// unexported key type of your own so keys cannot collide. A nil v removes the
+// key.
+func (t *Tree) SetValue(key, v any) {
+	if v == nil {
+		delete(t.values, key)
+		return
+	}
+	if t.values == nil {
+		t.values = map[any]any{}
+	}
+	t.values[key] = v
+}
+
+// Value returns the value stored with [Tree.SetValue], or nil.
+func (t *Tree) Value(key any) any { return t.values[key] }
 
 // Root returns the root element, always sized to the viewport.
 func (t *Tree) Root() *Element { return t.root }
@@ -454,8 +470,9 @@ func (t *Tree) ScrollIntoView(e *Element) {
 	}
 }
 
-// TextOf returns the text of the element and its descendants joined by spaces, for diagnostics.
-func (e *Element) TextOf() string {
+// TextContent returns the text of the element and its descendants joined by
+// spaces. [Element.Text] is the element's own text alone.
+func (e *Element) TextContent() string {
 	var parts []string
 	var rec func(*Element)
 	rec = func(x *Element) {

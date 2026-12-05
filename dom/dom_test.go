@@ -433,7 +433,7 @@ func TestClickDefaultActions(t *testing.T) {
 	rec := &recorder{}
 	b.d.SetDispatcher(rec)
 	checked := func(sel string) string {
-		n, _ := b.d.Require(sel)
+		n, _ := b.d.Query(sel)
 		v, _ := n.Property("checked")
 		return v
 	}
@@ -547,14 +547,14 @@ func TestQueriesAndBoxes(t *testing.T) {
 	if _, ok := b.d.BoundingClientRect(box); ok {
 		t.Fatal("a box nobody set")
 	}
-	if err := b.d.SetBox("#box", changeset.Rect{X: 1, Y: 2, Width: 3, Height: 4}); err != nil {
+	if err := b.d.SetBox("#box", changeset.Rect{X: 1, Y: 2, W: 3, H: 4}); err != nil {
 		t.Fatal(err)
 	}
 	r, ok := b.d.BoundingClientRect(box)
 	if !ok || r.Right() != 4 || r.Bottom() != 6 {
 		t.Fatalf("%+v %v", r, ok)
 	}
-	b.d.SetBoxResolver(func(n *Node) (changeset.Rect, bool) { return changeset.Rect{Width: 9}, true })
+	b.d.SetBoxResolver(func(n *Node) (changeset.Rect, bool) { return changeset.Rect{W: 9}, true })
 	if r, ok := b.d.BoundingClientRect(hidden); ok {
 		t.Fatalf("display:none has a box %+v", r)
 	}
@@ -578,8 +578,8 @@ func TestScrollRequests(t *testing.T) {
 	b.flush()
 	_ = b.d.SetScrollMetrics("#sc", changeset.ScrollMetrics{ScrollWidth: 300, ScrollHeight: 900, ClientWidth: 100, ClientHeight: 100})
 	_ = b.d.SetScrollMetrics("#plain", changeset.ScrollMetrics{ScrollWidth: 300, ScrollHeight: 900, ClientWidth: 100, ClientHeight: 100})
-	_ = b.d.SetBox("#sc", changeset.Rect{X: 0, Y: 0, Width: 100, Height: 100})
-	_ = b.d.SetBox("#item", changeset.Rect{X: 0, Y: 500, Width: 50, Height: 20})
+	_ = b.d.SetBox("#sc", changeset.Rect{X: 0, Y: 0, W: 100, H: 100})
+	_ = b.d.SetBox("#item", changeset.Rect{X: 0, Y: 500, W: 50, H: 20})
 	b.buf = append(b.buf,
 		changeset.Change{Kind: changeset.ScrollTo, Node: sc, Name: "50", Value: "5000"},
 		changeset.Change{Kind: changeset.ScrollTo, Node: plain, Name: "50", Value: "50"},
@@ -628,10 +628,8 @@ func TestReplayBringsASecondDocumentUpToDate(t *testing.T) {
 }
 
 func TestCommitsAreBounded(t *testing.T) {
-	old := MaxCommits
-	MaxCommits = 3
-	defer func() { MaxCommits = old }()
 	b := newBuilder(t)
+	b.d = New(WithMaxCommits(3))
 	p := b.el(1, "p")
 	b.flush()
 	for i := 0; i < 10; i++ {
@@ -658,5 +656,22 @@ func TestDeepTreeRemoval(t *testing.T) {
 	b.flush()
 	if b.d.Len() != 1 {
 		t.Fatalf("%d nodes", b.d.Len())
+	}
+}
+
+func TestQueryNotFoundAndNodeActions(t *testing.T) {
+	b := newBuilder(t)
+	btn := b.el(1, "button")
+	b.flush()
+	if _, err := b.d.Query("a"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("no match: %v", err)
+	}
+	n, err := b.d.Query("button")
+	if err != nil || n.ID() != btn {
+		t.Fatalf("match: %v %v", n, err)
+	}
+	n.SetBox(changeset.Rect{W: 5, H: 6})
+	if r, ok := b.d.BoundingClientRect(btn); !ok || r.W != 5 || r.H != 6 {
+		t.Fatalf("box %v %v", r, ok)
 	}
 }

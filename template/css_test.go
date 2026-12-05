@@ -20,8 +20,9 @@ func TestParseCSSErrors(t *testing.T) {
 		{"@page { margin: 1cm; }", "OUI0103", 1, 1},
 		{".a::nope { color: red }", "OUI0103", 1, 3},
 	} {
-		_, errs := ParseCSS(tc.css)
-		if len(errs) != 1 || errs[0].ID != tc.id || errs[0].Pos.Line != tc.line || errs[0].Pos.Col != tc.col {
+		_, err := ParseCSS(tc.css)
+		errs := Errors(err)
+		if len(errs) != 1 || errs[0].ID != tc.id || errs[0].Line != tc.line || errs[0].Col != tc.col {
 			t.Errorf("%q: got %v, want %s at %d:%d", tc.css, errs, tc.id, tc.line, tc.col)
 		}
 	}
@@ -35,7 +36,7 @@ func TestParseCSSAccepts(t *testing.T) {
 		".a:hover > p::before, #x[title^=\"a\"] { content: \"}\"; }", ":global(body) { margin: 0 } .a :global(.b) { color: red }",
 		".a:nth-child(2n+1):not(.b) { --x: 1 }", ".a { background: url(data:image/png;base64,AAAA) }",
 	} {
-		if _, errs := ParseCSS(css); len(errs) != 0 {
+		if _, errs := ParseCSS(css); errs != nil {
 			t.Errorf("%q: %v", css, errs)
 		}
 	}
@@ -72,7 +73,7 @@ func TestScopeSheet(t *testing.T) {
 		{"div p[title~=\"a b\"] { x: y }", "div p[title~=\"a b\"][s] { x: y }"},
 	} {
 		sh, errs := ParseCSS(tc.in)
-		if len(errs) != 0 {
+		if errs != nil {
 			t.Fatalf("%q: %v", tc.in, errs)
 		}
 		if got := ScopeSheet(tc.in, sh, "s"); got != tc.want {
@@ -86,10 +87,11 @@ func FuzzParseCSS(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		sh, errs := ParseCSS(s)
+		sh, err := ParseCSS(s)
+		errs := Errors(err)
 		for _, e := range errs {
-			if e.Pos.Line < 1 || e.Pos.Col < 1 {
-				t.Fatalf("bad position %v for %q", e.Pos, s)
+			if e.Line < 1 || e.Col < 1 {
+				t.Fatalf("bad position %d:%d for %q", e.Line, e.Col, s)
 			}
 		}
 		_ = ScopeSheet(s, sh, "a")

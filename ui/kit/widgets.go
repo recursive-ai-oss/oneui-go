@@ -62,7 +62,11 @@ func (k ButtonKind) apply(e *ui.Element) {
 // or activated with Enter, Space or the activate action; it may be nil. The
 // element has kind "Button", role "button", the classes "kit-focusable" and
 // the kind's name (none for [ButtonNormal]), and its value is the label.
-func Button(text string, onClick func(), id string, kind ButtonKind) *ui.Element {
+//
+// Options read: [ID] and [Kind].
+func Button(text string, onClick func(), opt ...Option) *ui.Element {
+	o := newOptions(opt)
+	id, kind := o.id, o.kind
 	e := control("Button", id, "button")
 	kind.apply(e)
 	_ = e.Add(ui.Label(text))
@@ -74,7 +78,11 @@ func Button(text string, onClick func(), id string, kind ButtonKind) *ui.Element
 }
 
 // ButtonFunc is like [Button] with a label read afresh on every Update.
-func ButtonFunc(label func() string, onClick func(), id string, kind ButtonKind) *ui.Element {
+//
+// Options read: [ID] and [Kind].
+func ButtonFunc(label func() string, onClick func(), opt ...Option) *ui.Element {
+	o := newOptions(opt)
+	id, kind := o.id, o.kind
 	e := control("Button", id, "button")
 	kind.apply(e)
 	l := ui.Label("").BindText(label)
@@ -91,8 +99,10 @@ func ButtonFunc(label func() string, onClick func(), id string, kind ButtonKind)
 // ToggleButton returns a button that shows a boolean. get is read on every
 // Update; a click calls set with the opposite value. While on it has the
 // class "pressed" and Toggled reports true.
-func ToggleButton(text string, get func() bool, set func(bool), id string, kind ButtonKind) *ui.Element {
-	e := Button(text, nil, id, kind)
+//
+// Options read: [ID] and [Kind].
+func ToggleButton(text string, get func() bool, set func(bool), opt ...Option) *ui.Element {
+	e := Button(text, nil, opt...)
 	refresh := func(el *ui.Element) {
 		on := get()
 		el.SetClass("pressed", on)
@@ -106,7 +116,10 @@ func ToggleButton(text string, get func() bool, set func(bool), id string, kind 
 
 // Toggle returns a labelled checkbox: kind "Toggle", role "checkbox", class
 // "checked" while on, and a value of "true" or "false".
-func Toggle(label string, get func() bool, set func(bool), id string) *ui.Element {
+//
+// Options read: [ID].
+func Toggle(label string, get func() bool, set func(bool), opt ...Option) *ui.Element {
+	id := newOptions(opt).id
 	e := control("Toggle", id, "checkbox")
 	box := ui.NewElement("Box").Class("box")
 	_ = box.Add(ui.NewElement("Box").Class("mark"))
@@ -133,7 +146,11 @@ type Choice[T comparable] struct {
 // returns is selected and is the only one that takes Tab focus. Arrow keys
 // along the group's axis (Down and Up, or Right and Left when horizontal)
 // select and focus the neighbouring option. Options have the ids "<id>/<i>".
-func RadioGroup[T comparable](choices []Choice[T], get func() T, set func(T), id string, horizontal bool) *ui.Element {
+//
+// Options read: [ID] and [Horizontal].
+func RadioGroup[T comparable](choices []Choice[T], get func() T, set func(T), opt ...Option) *ui.Element {
+	o := newOptions(opt)
+	id, horizontal := o.id, o.horizontal
 	g := ui.NewElement("RadioGroup").SetRole("radiogroup")
 	if id != "" {
 		g.Named(id)
@@ -223,7 +240,11 @@ func snapTo[T Number](v, lo, hi, step T) T {
 // PageDown by ten steps, Home and End jump to the ends; the pointer sets the
 // value from its position on the track. set runs only when the value
 // changes. Role "slider"; the element's value is the number as text.
-func Slider[T Number](get func() T, set func(T), min, max, step T, id string, showValue bool) *ui.Element {
+//
+// Options read: [ID] and [ShowValue].
+func Slider[T Number](get func() T, set func(T), min, max, step T, opt ...Option) *ui.Element {
+	o := newOptions(opt)
+	id, showValue := o.id, o.showValue
 	e := control("Slider", id, "slider")
 	track := ui.NewElement("Box").Named(id + "/track").Class("track")
 	fill := ui.NewElement("Box").Named(id + "/fill").Class("fill")
@@ -301,7 +322,10 @@ func Slider[T Number](get func() T, set func(T), min, max, step T, id string, sh
 // NumberStepper returns an integer field with minus and plus buttons
 // ("<id>/minus", "<id>/plus"), role "spinbutton". The same keys as
 // [Slider] apply; the value stays within [min, max].
-func NumberStepper(get func() int, set func(int), min, max, step int, id string) *ui.Element {
+//
+// Options read: [ID].
+func NumberStepper(get func() int, set func(int), min, max, step int, opt ...Option) *ui.Element {
+	id := newOptions(opt).id
 	e := control("Stepper", id, "spinbutton")
 	change := func(v int) {
 		v = max2(min, min2(max, v))
@@ -310,8 +334,8 @@ func NumberStepper(get func() int, set func(int), min, max, step int, id string)
 			e.SetValue(fmt.Sprint(v))
 		}
 	}
-	minus := Button("-", func() { change(get() - step) }, id+"/minus", ButtonNormal)
-	plus := Button("+", func() { change(get() + step) }, id+"/plus", ButtonNormal)
+	minus := Button("-", func() { change(get() - step) }, ID(id+"/minus"))
+	plus := Button("+", func() { change(get() + step) }, ID(id+"/plus"))
 	minus.Focusable(false)
 	plus.Focusable(false)
 	val := ui.Label("").BindText(func() string { return fmt.Sprint(get()) })
@@ -357,7 +381,10 @@ func max2(a, b int) int {
 
 // Progress returns a progress bar showing get()/max as a fraction between
 // 0 and 1 (kind "Progress", role "progressbar", value the fraction as text).
-func Progress(get func() float64, max float64, id string) *ui.Element {
+//
+// Options read: [ID].
+func Progress(get func() float64, max float64, opt ...Option) *ui.Element {
+	id := newOptions(opt).id
 	e := ui.NewElement("Progress").SetRole("progressbar")
 	if id != "" {
 		e.Named(id)
@@ -383,7 +410,11 @@ func Progress(get func() float64, max float64, id string) *ui.Element {
 // Enter or Space on it, opens the popup and focuses the chosen option;
 // focus stays inside while open; choosing an option or pressing Escape
 // closes it and returns focus to the head.
-func Dropdown[T comparable](choices []Choice[T], get func() T, set func(T), id string, placeholder string) *ui.Element {
+//
+// Options read: [ID] and [Placeholder].
+func Dropdown[T comparable](choices []Choice[T], get func() T, set func(T), opt ...Option) *ui.Element {
+	o := newOptions(opt)
+	id, placeholder := o.id, o.placeholder
 	d := ui.NewElement("Dropdown").SetRole("combobox")
 	if id != "" {
 		d.Named(id)
@@ -476,7 +507,10 @@ type TabPage struct {
 // ("<id>/panel/<i>", role "tabpanel"); only the selected panel is visible and
 // only the selected tab takes Tab focus. Left and Right on a tab, and
 // Ctrl+PageDown and Ctrl+PageUp from anywhere inside, change the selection.
-func Tabs(pages []TabPage, get func() int, set func(int), id string) *ui.Element {
+//
+// Options read: [ID].
+func Tabs(pages []TabPage, get func() int, set func(int), opt ...Option) *ui.Element {
+	id := newOptions(opt).id
 	root := ui.NewElement("Tabs").Column()
 	if id != "" {
 		root.Named(id)
@@ -587,7 +621,11 @@ type ScrollView struct {
 }
 
 // NewScrollView builds a [ScrollView].
-func NewScrollView(content *ui.Element, horizontal bool, id string) *ScrollView {
+//
+// Options read: [ID] and [Horizontal].
+func NewScrollView(content *ui.Element, opt ...Option) *ScrollView {
+	o := newOptions(opt)
+	id, horizontal := o.id, o.horizontal
 	root := ui.NewElement("ScrollView").SetRole("scrollview").Row()
 	if id != "" {
 		root.Named(id)

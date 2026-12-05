@@ -22,9 +22,41 @@ type Host struct {
 	x, y    float64
 }
 
+// HostOption configures [NewHost].
+type HostOption func(*Host)
+
+// WithClipboard sets the clipboard that text fields in the host's tree use when
+// they name none of their own. The default is a [MemoryClipboard] private to
+// the host; an application passes the system clipboard here.
+func WithClipboard(c Clipboard) HostOption {
+	return func(h *Host) {
+		if c != nil {
+			clipboardsOf(h.tree).def = c
+		}
+	}
+}
+
+// SetTreeClipboard makes c the clipboard of every field in the host's tree
+// that names none of its own, ahead of the one given to [WithClipboard]. A nil
+// c removes it.
+func (h *Host) SetTreeClipboard(c Clipboard) { clipboardsOf(h.tree).tree = c }
+
+// SetClipboard replaces the clipboard given to [WithClipboard]. A nil c
+// restores a private [MemoryClipboard].
+func (h *Host) SetClipboard(c Clipboard) {
+	if c == nil {
+		c = &MemoryClipboard{}
+	}
+	clipboardsOf(h.tree).def = c
+}
+
+// Clipboard returns the clipboard fields without their own use: the one set
+// with [Host.SetTreeClipboard], else the host's.
+func (h *Host) Clipboard() Clipboard { return clipboardFor(nil, h.tree) }
+
 // NewHost adds the theme to the tree and returns the host. Call
 // [Host.AttachTo] to give it a place for tooltips.
-func NewHost(t *ui.Tree, theme *ui.StyleSheet) *Host {
+func NewHost(t *ui.Tree, theme *ui.StyleSheet, opts ...HostOption) *Host {
 	h := &Host{tree: t, sheet: theme, glyphs: newGlyphs(), tips: map[*ui.Element]string{}, delay: 0.5}
 	t.AddStyleSheet(theme)
 	h.layer = ui.NewElement("TooltipLayer").Named(TooltipLayerID).SetVisible(false)
@@ -35,6 +67,9 @@ func NewHost(t *ui.Tree, theme *ui.StyleSheet) *Host {
 		s.Radius(ui.Px(4))
 	})
 	h.layer.BindStyle(func(s *ui.Style) { s.Left(ui.Px(h.x)).Top(ui.Px(h.y)) })
+	for _, o := range opts {
+		o(h)
+	}
 	return h
 }
 

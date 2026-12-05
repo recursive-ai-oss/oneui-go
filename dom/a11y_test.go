@@ -45,7 +45,7 @@ func TestRolesNamesStates(t *testing.T) {
 	b.flush()
 
 	node := func(id string) *Node {
-		n, err := b.d.Require("#" + id)
+		n, err := b.d.Query("#" + id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -150,7 +150,7 @@ func TestAccNameCycleAndSelfReference(t *testing.T) {
 	b.el(1, "div", "id", "self", "aria-labelledby", "self", "aria-label", "me")
 	b.flush()
 	for id, want := range map[string]string{"a": "B", "self": "me"} {
-		n, _ := b.d.Require("#" + id)
+		n, _ := b.d.Query("#" + id)
 		if got := b.d.AccessibleName(n); got != want {
 			t.Errorf("#%s = %q, want %q", id, got, want)
 		}

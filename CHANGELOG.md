@@ -1,0 +1,36 @@
+# Changelog
+
+## Unreleased
+
+The API as it stands for 1.0.
+
+### Packages
+
+- `oneui`: the component runtime. `Component` is sealed on purpose: embed `Base` and implement `Build` and `Update`.
+- `oneui/oneuitest`: `Mount(t, component)` mounts a component in the reference document with a manual clock and returns a `Page` with `Click`, `Type`, `Text`, `HTML` and `Advance`. Each action applies what the component did and fails the test on an error.
+- `oneui/changeset`: change-set protocol 3, JSON and binary encodings, a constructor for each change kind (`NewSetText`, `NewInsert`, ...), bounded decoders (`Limits`).
+- `oneui/dom`: the reference document with selector and accessibility queries. `dom.New(dom.WithMaxCommits(n))`; `Query` returns an error wrapping `ErrNotFound` when nothing matches; a `*Node` has `Click`, `Input`, `Dispatch` and `SetBox`.
+- `oneui/template`: the template and stylesheet parser. `Parse`, `ParseCSS` and `ParseInline` return `error`; `*template.Error` wraps `ErrSyntax`, `ErrorList` holds several, `Errors(err)` lists them.
+- `oneui/gen` and the `oneui` command: `gen` is `Generate`, `Input`, `Result`, `Diagnostic` and `GeneratedMark`. `Diagnostic` is an error (`File`, `Line`, `Col`, `Msg`, `ID`); `Result.Err()` joins them and wraps `ErrDiagnostics`; a Go syntax error in a source file is returned as a `*Diagnostic` with an empty ID. The command prints every problem as `file:line:col: ...` and exits 0, 1 or 2 (see `go doc ./cmd/oneui`).
+- `oneui/reload`: `Template`, `Result`, `Status`, `Cause` and `Available`, for template reload in programs built with the `oneui_reload` tag.
+- `oneui/rt` and `oneui/rt/reload`: support code that generated files call. Outside the compatibility promise and versioned with the generator: generated files check `rt.RuntimeVersion` at start-up and stop with a message to run `go generate` again when it differs.
+- `oneui/ui` and `oneui/ui/kit`: the engine-free retained UI tree and the widget kit.
+- `oneui/browser` (`GOOS=js GOARCH=wasm`): the browser backend. `browser.Glue()` returns the bundled script.
+
+### Names and shapes
+
+- `oneui.NodeID` names a node; `oneui.Append` (0) as the "before" argument places a node last. Arguments are `(parent, child, before)` everywhere, including `Base.Mount` and `Context.MountAt`.
+- `oneui.ElementRef` is the type of `ref="{Name}"` fields.
+- Handlers take `*oneui.Event`; there are no per-kind event types.
+- `Rect` and `Size` fields are `X, Y, W, H` and `W, H` in `changeset` and `ui`.
+- `oneui.WithErrorHandler` receives problems the context cannot return to a caller (`browser.WithErrorHandler` likewise).
+- `Scheduler.Schedule` returns a `*Timer`; `Timer.Stop` reports whether it stopped the call, like `time.Timer`. `Loop.Post` returns false once the loop is closed.
+- `oneui.New` connects a sink that has `SetDispatcher` (the reference document, the browser host) to the context.
+- `Context.Batch(fn)` is the only way to batch. `Base.Runtime` and `Base.SetRuntime` hold generated code's update scope.
+- `oneui.Format` is `rt.Format`; `ScrollAlign` is the scroll alignment of `ScrollIntoView`.
+- `ui`: `Element.SetAcceptsText` and `AcceptsText`, `IDSelector`, `Element.TextContent`, `BoxSizingBorder` and `BoxSizingContent`, `Tree.SetValue` and `Tree.Value`.
+- `ui/kit`: constructors take required arguments positionally and the rest as options (`kit.ID`, `kit.Kind`, `kit.Placeholder`, `kit.Horizontal`, `kit.ShowValue`, `kit.Danger`, `kit.OnCancel`, `kit.ConfirmText`, `kit.CancelText`); lists and tables take `ListOptions` and `TableOptions`. Clipboards belong to a `Host` (`kit.WithClipboard`, `Host.SetTreeClipboard`); there is no package-level clipboard.
+
+### Generated code
+
+The generated files use named state-bit constants, role-named parameters (`parent`, `before`), `oneui.Append`, and no empty import. Setters of types Go cannot compare say they always update.

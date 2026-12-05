@@ -429,9 +429,9 @@ func (l selectorList) matches(e *Element) bool {
 	return false
 }
 
-// IdSelector returns a selector matching exactly the element whose id is id,
+// IDSelector returns a selector matching exactly the element whose id is id,
 // escaping characters that are not valid in a CSS identifier.
-func IdSelector(id string) string {
+func IDSelector(id string) string {
 	var b strings.Builder
 	b.WriteByte('#')
 	for i := 0; i < len(id); {

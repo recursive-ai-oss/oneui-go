@@ -1,6 +1,7 @@
 package template
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -91,7 +92,8 @@ func TestParseErrors(t *testing.T) {
 			t.Errorf("%q: no error", tc.in)
 			continue
 		}
-		if err.ID != "OUI0004" || err.Pos.Line != tc.line || err.Pos.Col != tc.col {
+		var te *Error
+		if !errors.As(err, &te) || !errors.Is(err, ErrSyntax) || te.ID != "OUI0004" || te.Line != tc.line || te.Col != tc.col {
 			t.Errorf("%q: got %v, want OUI0004 at %d:%d", tc.in, err, tc.line, tc.col)
 		}
 	}
@@ -135,8 +137,9 @@ func FuzzParse(f *testing.F) {
 		if (tpl == nil) == (err == nil) {
 			t.Fatalf("want exactly one of tree and error for %q", s)
 		}
-		if err != nil && (err.Pos.Line < 1 || err.Pos.Col < 1) {
-			t.Fatalf("bad position %v for %q", err.Pos, s)
+		var te *Error
+		if err != nil && (!errors.As(err, &te) || te.Line < 1 || te.Col < 1) {
+			t.Fatalf("bad position %v for %q", err, s)
 		}
 	})
 }

@@ -20,17 +20,24 @@ type manualJob struct {
 	seq       uint64
 	fn        func()
 	cancelled bool
+	ran       bool
 }
 
 // Schedule implements [Scheduler].
-func (m *ManualScheduler) Schedule(delay time.Duration, fn func()) (cancel func()) {
+func (m *ManualScheduler) Schedule(delay time.Duration, fn func()) *Timer {
 	if delay < 0 {
 		delay = 0
 	}
 	m.seq++
 	j := &manualJob{due: m.now + delay, seq: m.seq, fn: fn}
 	m.jobs = append(m.jobs, j)
-	return func() { j.cancelled = true }
+	return NewTimer(func() bool {
+		if j.cancelled || j.ran {
+			return false
+		}
+		j.cancelled = true
+		return true
+	})
 }
 
 // Now returns the scheduler's clock, starting at zero.
@@ -72,6 +79,7 @@ func (m *ManualScheduler) Advance(d time.Duration) {
 		if j.due > m.now {
 			m.now = j.due
 		}
+		j.ran = true
 		j.fn()
 	}
 	m.now = target
@@ -80,7 +88,9 @@ func (m *ManualScheduler) Advance(d time.Duration) {
 // Loop is a single-goroutine event loop and a real-time [Scheduler]: the
 // goroutine that calls [Loop.Run] executes every posted function and every due
 // timer, one at a time, so a [Context] used only from there needs no locks.
-// Post and Schedule are safe from any goroutine.
+// Post, Schedule, Stop and the Stop of the timers Schedule returns are safe
+// from any goroutine. Create a loop with [NewLoop]: the zero Loop is not
+// usable.
 type Loop struct {
 	mu     sync.Mutex
 	queue  []func()
@@ -92,7 +102,8 @@ type Loop struct {
 func NewLoop() *Loop { return &Loop{wake: make(chan struct{}, 1)} }
 
 // Post queues fn to run on the loop's goroutine. It reports false when the
-// loop has stopped, in which case fn will never run.
+// loop is closed (Stop was called or Run's context ended), in which case fn
+// will never run.
 func (l *Loop) Post(fn func()) bool {
 	l.mu.Lock()
 	if l.closed {
@@ -109,26 +120,39 @@ func (l *Loop) Post(fn func()) bool {
 }
 
 // Schedule implements [Scheduler] with real time. The callback runs on the
-// loop's goroutine.
-func (l *Loop) Schedule(delay time.Duration, fn func()) (cancel func()) {
+// loop's goroutine; the returned timer's Stop reports whether it prevented
+// that.
+func (l *Loop) Schedule(delay time.Duration, fn func()) *Timer {
 	var mu sync.Mutex
-	stopped := false
+	const (
+		pending = iota
+		stopped
+		ran
+	)
+	state := pending
 	t := time.AfterFunc(delay, func() {
 		l.Post(func() {
 			mu.Lock()
-			s := stopped
+			s := state
+			if s == pending {
+				state = ran
+			}
 			mu.Unlock()
-			if !s {
+			if s == pending {
 				fn()
 			}
 		})
 	})
-	return func() {
+	return NewTimer(func() bool {
 		mu.Lock()
-		stopped = true
+		s := state
+		if s == pending {
+			state = stopped
+		}
 		mu.Unlock()
 		t.Stop()
-	}
+		return s == pending
+	})
 }
 
 // Run executes posted functions until ctx is done or [Loop.Stop] is called,
@@ -159,7 +183,8 @@ func (l *Loop) Run(ctx context.Context) error {
 }
 
 // Stop makes Run return after the functions already queued have run. Posts
-// after Stop are refused.
+// after Stop are refused. It is the way to end the loop from inside a posted
+// function; from outside, cancel the context passed to Run.
 func (l *Loop) Stop() {
 	l.mu.Lock()
 	l.closed = true

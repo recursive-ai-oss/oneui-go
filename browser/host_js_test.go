@@ -36,12 +36,12 @@ func html(el js.Value) string { return el.Get("innerHTML").String() }
 type counter struct {
 	oneui.Base
 	count int
-	text  oneui.Node
-	btn   oneui.Node
+	text  oneui.NodeID
+	btn   oneui.NodeID
 	stop  bool
 }
 
-func (c *counter) Build(parent, before oneui.Node) {
+func (c *counter) Build(parent, before oneui.NodeID) {
 	ctx := c.Context()
 	c.btn = ctx.CreateElement("button")
 	ctx.SetAttribute(c.btn, "class", "btn")
@@ -252,9 +252,9 @@ func TestQueries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer host.Close()
-	var a, b, c, hid oneui.Node
+	var a, b, c, hid oneui.NodeID
 	ctx.Batch(func() {
-		mk := func(tag string, attrs ...string) oneui.Node {
+		mk := func(tag string, attrs ...string) oneui.NodeID {
 			n := ctx.CreateElement(tag)
 			for i := 0; i < len(attrs); i += 2 {
 				ctx.SetAttribute(n, attrs[i], attrs[i+1])
@@ -275,7 +275,7 @@ func TestQueries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []oneui.Node{b, a, c}
+	want := []oneui.NodeID{b, a, c}
 	if len(tab) != len(want) || tab[0] != want[0] || tab[1] != want[1] || tab[2] != want[2] {
 		t.Errorf("tabbable %v, want %v (hidden %d)", tab, want, hid)
 	}
@@ -289,13 +289,13 @@ func TestQueries(t *testing.T) {
 	if ok, err := ctx.Contains(oneui.Root, a); err != nil || !ok {
 		t.Errorf("contains: %v %v", ok, err)
 	}
-	if r, ok, err := ctx.Rect(a); err != nil || !ok || r.Width <= 0 {
+	if r, ok, err := ctx.Rect(a); err != nil || !ok || r.W <= 0 {
 		t.Errorf("rect %v %v %v", r, ok, err)
 	}
 	if _, ok, _ := ctx.Rect(hid); ok {
 		t.Error("an undisplayed element has a box")
 	}
-	if v, err := ctx.ViewportSize(); err != nil || v.Width <= 0 || v.Height <= 0 {
+	if v, err := ctx.ViewportSize(); err != nil || v.W <= 0 || v.H <= 0 {
 		t.Errorf("viewport %v %v", v, err)
 	}
 	if m, ok, err := ctx.ScrollMetrics(a); err != nil || !ok || m.ClientWidth <= 0 {
@@ -310,8 +310,9 @@ func TestScheduler(t *testing.T) {
 	s.Schedule(20*time.Millisecond, func() { close(done) })
 	cancelled := false
 	cancel := s.Schedule(5*time.Millisecond, func() { cancelled = true })
-	cancel()
-	cancel() // safe twice
+	if !cancel.Stop() || cancel.Stop() { // safe twice, true only the first time
+		t.Error("Stop results")
+	}
 	<-done
 	if time.Since(start) < 15*time.Millisecond {
 		t.Error("the timer fired early")
@@ -398,7 +399,7 @@ func BenchmarkApplyText(b *testing.B) {
 	}
 	defer host.Close()
 	const n = 100
-	nodes := make([]oneui.Node, n)
+	nodes := make([]oneui.NodeID, n)
 	ctx.Batch(func() {
 		for i := range nodes {
 			p := ctx.CreateElement("p")
@@ -427,7 +428,7 @@ func BenchmarkApplyOneChange(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer host.Close()
-	var txt oneui.Node
+	var txt oneui.NodeID
 	ctx.Batch(func() {
 		p := ctx.CreateElement("p")
 		txt = ctx.CreateText("x")

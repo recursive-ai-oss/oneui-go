@@ -52,6 +52,7 @@ func (m kvs) sorted() kvs {
 // document's own test-driving methods change them. A Node must be used from
 // one goroutine at a time, together with its document.
 type Node struct {
+	doc      *Document
 	id       changeset.NodeID
 	tag      string // "" for a text node
 	ns       string // "" for an HTML element

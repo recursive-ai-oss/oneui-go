@@ -1,0 +1,111 @@
+package changeset
+
+// The constructors below build one [Change] of each kind, naming the fields
+// the kind uses, so code that writes change sets by hand does not have to
+// remember which of Node, Other, Before, Name and Value mean what for it.
+
+// NewCreateElement returns a [CreateElement] change: node is the new id and
+// tag the lower-case tag.
+func NewCreateElement(node NodeID, tag string) Change {
+	return Change{Kind: CreateElement, Node: node, Name: tag}
+}
+
+// NewCreateElementNS returns a [CreateElementNS] change: an element in
+// namespace ns with the local name name, case kept.
+func NewCreateElementNS(node NodeID, ns, name string) Change {
+	return Change{Kind: CreateElementNS, Node: node, Name: name, Value: ns}
+}
+
+// NewCreateText returns a [CreateText] change.
+func NewCreateText(node NodeID, data string) Change {
+	return Change{Kind: CreateText, Node: node, Value: data}
+}
+
+// NewInsert returns an [Insert] change: child goes into parent before the
+// sibling before, or at the end when before is 0.
+func NewInsert(parent, child, before NodeID) Change {
+	return Change{Kind: Insert, Node: parent, Other: child, Before: before}
+}
+
+// NewMove returns a [Move] change, with the arguments of [NewInsert].
+func NewMove(parent, child, before NodeID) Change {
+	return Change{Kind: Move, Node: parent, Other: child, Before: before}
+}
+
+// NewRemove returns a [Remove] change.
+func NewRemove(node NodeID) Change { return Change{Kind: Remove, Node: node} }
+
+// NewSetAttribute returns a [SetAttribute] change.
+func NewSetAttribute(node NodeID, name, value string) Change {
+	return Change{Kind: SetAttribute, Node: node, Name: name, Value: value}
+}
+
+// NewRemoveAttribute returns a [RemoveAttribute] change.
+func NewRemoveAttribute(node NodeID, name string) Change {
+	return Change{Kind: RemoveAttribute, Node: node, Name: name}
+}
+
+// NewSetText returns a [SetText] change.
+func NewSetText(node NodeID, data string) Change {
+	return Change{Kind: SetText, Node: node, Value: data}
+}
+
+// NewAddClass returns an [AddClass] change.
+func NewAddClass(node NodeID, class string) Change {
+	return Change{Kind: AddClass, Node: node, Name: class}
+}
+
+// NewRemoveClass returns a [RemoveClass] change.
+func NewRemoveClass(node NodeID, class string) Change {
+	return Change{Kind: RemoveClass, Node: node, Name: class}
+}
+
+// NewSetStyle returns a [SetStyle] change.
+func NewSetStyle(node NodeID, property, value string) Change {
+	return Change{Kind: SetStyle, Node: node, Name: property, Value: value}
+}
+
+// NewRemoveStyle returns a [RemoveStyle] change.
+func NewRemoveStyle(node NodeID, property string) Change {
+	return Change{Kind: RemoveStyle, Node: node, Name: property}
+}
+
+// NewSetProperty returns a [SetProperty] change.
+func NewSetProperty(node NodeID, name, value string) Change {
+	return Change{Kind: SetProperty, Node: node, Name: name, Value: value}
+}
+
+// NewAddListener returns an [AddListener] change for events of DOM type typ.
+func NewAddListener(node NodeID, typ string) Change {
+	return Change{Kind: AddListener, Node: node, Name: typ}
+}
+
+// NewRemoveListener returns a [RemoveListener] change.
+func NewRemoveListener(node NodeID, typ string) Change {
+	return Change{Kind: RemoveListener, Node: node, Name: typ}
+}
+
+// NewAddStyleSheet returns an [AddStyleSheet] change: css is added once per key.
+func NewAddStyleSheet(key, css string) Change {
+	return Change{Kind: AddStyleSheet, Name: key, Value: css}
+}
+
+// NewFocus returns a [Focus] change.
+func NewFocus(node NodeID) Change { return Change{Kind: Focus, Node: node} }
+
+// NewScrollIntoView returns a [ScrollIntoView] change: block and inline are
+// CSSOM View alignments ("start", "center", "end" or "nearest").
+func NewScrollIntoView(node NodeID, block, inline string, b ScrollBehavior) Change {
+	return Change{Kind: ScrollIntoView, Node: node, Name: block, Value: inline, Other: NodeID(b)}
+}
+
+// NewScrollTo returns a [ScrollTo] change. left and top are CSS px as decimal
+// text; an empty one leaves that axis where it is.
+func NewScrollTo(node NodeID, left, top string, b ScrollBehavior) Change {
+	return Change{Kind: ScrollTo, Node: node, Name: left, Value: top, Other: NodeID(b)}
+}
+
+// NewScrollBy returns a [ScrollBy] change; an empty offset is 0.
+func NewScrollBy(node NodeID, dx, dy string, b ScrollBehavior) Change {
+	return Change{Kind: ScrollBy, Node: node, Name: dx, Value: dy, Other: NodeID(b)}
+}

@@ -30,7 +30,7 @@ type TextInputOptions struct {
 	// OnSubmit is called with the text when Enter is pressed, after Set.
 	OnSubmit func(string)
 	// Clipboard is the field's clipboard. When nil the field uses its tree's
-	// clipboard (see [SetTreeClipboard]), then [DefaultClipboard].
+	// clipboard (see [Host.SetTreeClipboard]), then the host's ([WithClipboard]).
 	Clipboard Clipboard
 }
 
@@ -68,7 +68,7 @@ type TextInput struct {
 // NewTextInput builds a text field from the options.
 func NewTextInput(o TextInputOptions) *TextInput {
 	t := &TextInput{o: o}
-	r := ui.NewElement("TextInput").SetRole("textbox").Focusable(true).Class(FocusableClass).AcceptsText(true)
+	r := ui.NewElement("TextInput").SetRole("textbox").Focusable(true).Class(FocusableClass).SetAcceptsText(true)
 	if o.ID != "" {
 		r.Named(o.ID)
 	}
@@ -146,7 +146,11 @@ func NewTextInput(o TextInputOptions) *TextInput {
 }
 
 // TextField is shorthand for a [TextInput] over a getter and setter.
-func TextField(get func() string, set func(string), placeholder string, id string) *TextInput {
+//
+// Options read: [ID] and [Placeholder].
+func TextField(get func() string, set func(string), opt ...Option) *TextInput {
+	o := newOptions(opt)
+	placeholder, id := o.placeholder, o.id
 	return NewTextInput(TextInputOptions{ID: id, Get: get, Set: set, Placeholder: placeholder})
 }
 

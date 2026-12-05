@@ -2,7 +2,12 @@
 
 package counter
 
-import ()
+import (
+	"recursiveai.org/go/oneui/rt"
+)
+
+// Runtime check: this file was generated for version 1 of the runtime support in package rt.
+func init() { rt.Require(1, "Counter_oneui.go") }
 
 // Counter's state bits, for Invalidate and Update.
 const (
@@ -36,7 +41,8 @@ func (c *Counter) SetName(v string) {
 // NotifyNameChanged updates the nodes bound to Name after it was changed in place.
 func (c *Counter) NotifyNameChanged() { c.Invalidate(bitCounterName) }
 
-// SetItems sets Items and updates the nodes bound to it when the value changed.
+// SetItems sets Items and always updates the nodes bound to it, because values of its type
+// cannot be compared. Use NotifyItemsChanged after changing it in place.
 func (c *Counter) SetItems(v []Todo) {
 	c.Items = v
 	c.Invalidate(bitCounterItems)

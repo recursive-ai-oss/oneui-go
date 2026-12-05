@@ -2,7 +2,9 @@ package gen_test
 
 import (
 	"bytes"
+	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -30,12 +32,12 @@ type Comp struct {
 	Name  string ` + "`oneui:\"state\"`" + `
 	Agree bool   ` + "`oneui:\"state\"`" + `
 	Items []Todo ` + "`oneui:\"state\"`" + `
-	Box   oneui.Ref
+	Box   oneui.ElementRef
 	Plain int
 }
 
 func (c *Comp) Inc()                      {}
-func (c *Comp) Pick(e *oneui.MouseEvent)  {}
+func (c *Comp) Pick(e *oneui.Event)  {}
 func (c *Comp) Two(a, b int)              {}
 func (c *Comp) Give() int                 { return 1 }
 
@@ -122,7 +124,7 @@ func TestDiagnostics(t *testing.T) {
 			res := run(t, src, files)
 			var got []string
 			for _, d := range res.Diagnostics {
-				got = append(got, d.String())
+				got = append(got, d.Error())
 				if d.ID == c.id && (d.Line == c.line && d.Col == c.col) {
 					return
 				}
@@ -194,5 +196,27 @@ func TestGolden(t *testing.T) {
 		if strings.Contains(string(b), "math/rand") || strings.Contains(string(b), "time.Now") {
 			t.Errorf("%s depends on something that varies", n)
 		}
+	}
+}
+
+// A Go syntax error comes back as a *Diagnostic with a real position and no
+// OUI id; template problems are in the result and Err wraps ErrDiagnostics.
+func TestErrorShapes(t *testing.T) {
+	_, err := gen.Generate(gen.Input{Files: map[string]string{"b.go": "package p\n\nfunc (\n"}})
+	var d *gen.Diagnostic
+	if !errors.As(err, &d) || d.ID != "" || d.File != "b.go" || d.Line != 3 || d.Col == 0 {
+		t.Fatalf("Go syntax error: %#v (%v)", d, err)
+	}
+	if want := fmt.Sprintf("b.go:%d:%d: ", d.Line, d.Col); !strings.HasPrefix(err.Error(), want) {
+		t.Fatalf("error text %q does not start with %q", err.Error(), want)
+	}
+	res := run(t, baseGo, map[string]string{"Comp.html": `<p>{Nope}</p>`})
+	rerr := res.Err()
+	if !errors.Is(rerr, gen.ErrDiagnostics) || !errors.As(rerr, &d) || d.ID != "OUI0031" {
+		t.Fatalf("Result.Err: %v", rerr)
+	}
+	clean := run(t, baseGo, map[string]string{"Comp.html": `<p>{Count}</p>`})
+	if clean.Err() != nil {
+		t.Fatalf("clean run: %v", clean.Err())
 	}
 }
