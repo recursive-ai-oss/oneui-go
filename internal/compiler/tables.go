@@ -120,24 +120,27 @@ var svgPresentation = words(`alignment-baseline baseline-shift clip clip-path cl
 // svgCommon are the attributes every SVG element takes besides the presentation ones.
 var svgCommon = words("class id style tabindex role lang xml:space ref")
 
-// eventPayload maps each DOM event the template may listen for to its payload type (always
-// oneui.Event; the table is also the list of events a template may name).
+// eventPayload maps each DOM event the template may listen for to the kind of payload it carries.
+// Every payload is the one oneui.Event; the kind only names the aliases (MouseEvent, KeyboardEvent,
+// InputEvent, FocusEvent, DomEvent) a program may declare for its handler parameters, which are
+// checked against the event the handler is bound to. The table is also the list of events a
+// template may name.
 var eventPayload = func() map[string]string {
 	m := map[string]string{}
 	for _, e := range strings.Fields("click dblclick auxclick contextmenu mousedown mouseup mousemove mouseenter mouseleave mouseover mouseout wheel pointerdown pointerup pointermove pointerenter pointerleave pointerover pointerout pointercancel") {
-		m[e] = "Event"
+		m[e] = "MouseEvent"
 	}
 	for _, e := range strings.Fields("keydown keyup keypress") {
-		m[e] = "Event"
+		m[e] = "KeyboardEvent"
 	}
 	for _, e := range strings.Fields("input change") {
-		m[e] = "Event"
+		m[e] = "InputEvent"
 	}
 	for _, e := range strings.Fields("focus blur focusin focusout") {
-		m[e] = "Event"
+		m[e] = "FocusEvent"
 	}
 	for _, e := range strings.Fields("scroll submit reset select load error toggle resize copy cut paste dragstart drag dragend dragenter dragleave dragover drop touchstart touchmove touchend touchcancel animationstart animationend animationiteration transitionend invalid close cancel") {
-		m[e] = "Event"
+		m[e] = "DomEvent"
 	}
 	return m
 }()

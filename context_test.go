@@ -836,3 +836,27 @@ func TestTimerStopReportsWhetherItStopped(t *testing.T) {
 		t.Error("nil Timer.Stop reported true")
 	}
 }
+
+// One click that reaches handlers on several nodes of the path changes state
+// together and goes out as one change set.
+func TestClickBubblingIsOneChangeSet(t *testing.T) {
+	d, ctx := newDoc(t)
+	c := &counter{}
+	_ = ctx.Mount(c)
+	outer := ctx.CreateElement("div")
+	inner := ctx.CreateElement("button")
+	ctx.Insert(outer, inner, oneui.Append)
+	ctx.Insert(oneui.Root, outer, oneui.Append)
+	ctx.AddListener(outer, "click", func(*oneui.Event) { c.SetCount(c.Count() + 10) })
+	ctx.AddListener(inner, "click", func(*oneui.Event) { c.SetCount(c.Count() + 1) })
+	before := len(d.Commits())
+	if err := d.Click("div button"); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(d.Commits()) - before; got != 1 {
+		t.Fatalf("a click reaching two handlers made %d change sets, want 1", got)
+	}
+	if c.Count() != 11 {
+		t.Fatalf("count %d", c.Count())
+	}
+}

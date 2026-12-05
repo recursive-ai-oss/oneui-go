@@ -31,7 +31,7 @@ func TestRequireRefusesAnotherVersion(t *testing.T) {
 type bare struct{ oneui.Base }
 
 func (*bare) Build(parent, before oneui.NodeID) {}
-func (*bare) Update(uint64)                      {}
+func (*bare) Update(uint64)                     {}
 
 // Overwriting the runtime slot breaks Update; the panic names the component.
 func TestUpdateWithoutScopeNamesTheComponent(t *testing.T) {

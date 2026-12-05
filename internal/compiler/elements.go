@@ -312,10 +312,10 @@ func (k *checker) listener(e *Elem, a *template.Attr, event string, eventPos tem
 		k.diagPos("OUI0022", a.ValuePos, "handler %s must not return a value", name)
 		return
 	case len(m.Params) == 0:
-	case len(m.Params) == 1 && (m.Params[0].TypeName == payload):
+	case len(m.Params) == 1 && (m.Params[0].TypeName == payload || m.Params[0].TypeName == "DomEvent" || m.Params[0].TypeName == "Event"):
 		l.Payload = true
 	default:
-		k.diagPos("OUI0022", a.ValuePos, "handler %s must be func() or take the event: func(e *oneui.%s)", name, payload)
+		k.diagPos("OUI0022", a.ValuePos, "handler %s must be func() or take the event: func(e *oneui.Event); a parameter type named for another kind of event (%s is the kind of %s) is rejected", name, payload, event)
 		return
 	}
 	e.Listen = append(e.Listen, l)
