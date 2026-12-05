@@ -160,15 +160,19 @@ func (t *Tree) TextInputArea() (Rect, bool) {
 
 func (t *Tree) focusables(scope *Element) []*Element {
 	var out []*Element
-	t.walk(scope, func(e *Element) bool {
+	var rec func(e *Element)
+	rec = func(e *Element) {
 		if !e.inFlow() {
-			return false
+			return // a hidden subtree has no focusable elements; its siblings still do
 		}
 		if e.canFocus() {
 			out = append(out, e)
 		}
-		return true
-	})
+		for _, c := range e.children {
+			rec(c)
+		}
+	}
+	rec(scope)
 	return out
 }
 
