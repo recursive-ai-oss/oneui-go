@@ -70,6 +70,7 @@ type Scope struct {
 	comps    []oneui.Component
 	cleanups []func()
 	slots    Slots
+	loose    []oneui.Node // anchors of blocks that are not at the top of the scope
 	dead     bool
 }
 
@@ -154,6 +155,10 @@ func (s *Scope) Place(parent, n, before oneui.Node) {
 	s.ents = append(s.ents, entry{node: n})
 }
 
+// Keep records a node that is already in the document as a top-level node of the scope, so that
+// unmounting the scope removes it. Template reload uses it for elements it carries over.
+func (s *Scope) Keep(n oneui.Node) { s.ents = append(s.ents, entry{node: n}) }
+
 // placeExt records a block that owns top-level nodes of the scope.
 func (s *Scope) placeExt(e extent) { s.ents = append(s.ents, entry{ext: e}) }
 
@@ -172,13 +177,18 @@ func (s *Scope) Nodes() []oneui.Node {
 
 // Dispose unmounts the child components of the scope, runs its cleanups and
 // removes its top-level nodes. It is safe to call more than once.
-func (s *Scope) Dispose() {
+func (s *Scope) Dispose() { s.DisposeKeeping(nil) }
+
+// DisposeKeeping is Dispose, except that top-level nodes for which keep reports true stay in the
+// document. Template reload uses it to carry the nodes of unchanged elements, with their typed text,
+// focus and scroll position, into the rebuilt tree.
+func (s *Scope) DisposeKeeping(keep func(oneui.Node) bool) {
 	if s.dead {
 		return
 	}
 	s.dead = true
 	for len(s.subs) > 0 {
-		s.subs[len(s.subs)-1].Dispose()
+		s.subs[len(s.subs)-1].DisposeKeeping(keep)
 	}
 	for i := len(s.comps) - 1; i >= 0; i-- {
 		if err := s.Owner.Unmount(s.comps[i]); err != nil {
@@ -191,11 +201,18 @@ func (s *Scope) Dispose() {
 	}
 	s.cleanups = nil
 	for _, e := range s.ents {
-		if e.ext == nil {
+		if e.ext == nil && (keep == nil || !keep(e.node)) {
 			s.Ctx.Remove(e.node)
 		}
 	}
 	s.ents = nil
+	if keep != nil {
+		// Reload mode: the elements around the block stay, so its anchor must not.
+		for _, n := range s.loose {
+			s.Ctx.Remove(n)
+		}
+	}
+	s.loose = nil
 	if p := s.parent; p != nil {
 		for i, x := range p.subs {
 			if x == s {
@@ -204,6 +221,15 @@ func (s *Scope) Dispose() {
 			}
 		}
 	}
+}
+
+// Components lists the child components mounted in the scope and its nested scopes, in order.
+func (s *Scope) Components() []oneui.Component {
+	out := append([]oneui.Component(nil), s.comps...)
+	for _, sub := range s.subs {
+		out = append(out, sub.Components()...)
+	}
+	return out
 }
 
 // ---- child components and slots -----------------------------------------------------------
@@ -294,6 +320,7 @@ func If(s *Scope, parent, before oneui.Node, top bool, mask uint64, always bool,
 		s.Place(parent, anchor, before)
 	} else {
 		s.Ctx.Insert(parent, anchor, before)
+		s.loose = append(s.loose, anchor)
 	}
 	s.Bind(mask, always, func() { b.show(pick()) })
 }
@@ -360,6 +387,7 @@ func Each[K comparable, T any](s *Scope, parent, before oneui.Node, top bool, ma
 		s.Place(parent, end, before)
 	} else {
 		ctx.Insert(parent, end, before)
+		s.loose = append(s.loose, end)
 	}
 	s.Bind(mask, always, func() { e.sync(items(), key) })
 }

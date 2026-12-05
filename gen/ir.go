@@ -42,6 +42,7 @@ type Expr struct {
 
 // Stmts is the body of an event handler or callback written inline.
 type Stmts struct {
+	Pos     template.Pos // where the statements start in the template
 	Fset    *token.FileSet
 	Src     string
 	List    []ast.Stmt
@@ -118,6 +119,7 @@ type StaticStyle struct{ Prop, Value string }
 
 // Listener is on:event="Handler" or on:event="{statements}".
 type Listener struct {
+	Pos     template.Pos // the start of the attribute value
 	Event   string
 	Method  *Method // handler method, or nil for inline statements
 	Payload bool    // the method takes the event
@@ -193,3 +195,9 @@ func (*If) isItem()        {}
 func (*Each) isItem()      {}
 func (*Child) isItem()     {}
 func (*Slot) isItem()      {}
+
+// ParseStaticStyle splits the text of a static style attribute into property and value pairs, in order.
+func ParseStaticStyle(s string) [][2]string {
+	decls, _ := parseStaticStyle(s)
+	return decls
+}

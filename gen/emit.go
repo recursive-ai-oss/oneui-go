@@ -20,17 +20,45 @@ const svgNS = "http://www.w3.org/2000/svg"
 
 // emit writes the generated Go file of every checked component.
 func (g *generator) emit(res *Result, comps []*Component) error {
+	var withTemplate []*Component
 	for _, c := range comps {
 		if g.tpl[c].tree == nil {
 			continue
 		}
-		src, err := g.emitComponent(c)
+		withTemplate = append(withTemplate, c)
+		src, err := g.emitFile(c, "", func(e *emitter) {
+			e.setters()
+		})
 		if err != nil {
 			return fmt.Errorf("oneui: %s: %w", c.Name, err)
 		}
 		res.Files[c.Name+"_oneui.go"] = src
+		src, err = g.emitFile(c, "!oneui_reload", func(e *emitter) {
+			e.imports[e.rtPath()+"/rt"] = ""
+			e.build()
+			e.w("\n// Update implements oneui.Component: it brings the nodes bound to the state in dirty up to date.\n")
+			e.w("func (c *%s) Update(dirty uint64) { c.Aux().(*rt.Scope).Run(dirty) }\n", c.Name)
+		})
+		if err != nil {
+			return fmt.Errorf("oneui: %s: %w", c.Name, err)
+		}
+		res.Files[c.Name+"_build_oneui.go"] = src
+	}
+	if len(withTemplate) > 0 {
+		src, err := g.emitReload(withTemplate)
+		if err != nil {
+			return err
+		}
+		res.Files["reload_oneui.go"] = src
 	}
 	return nil
+}
+
+func (e *emitter) rtPath() string {
+	if e.g.in.RuntimeImport != "" {
+		return e.g.in.RuntimeImport
+	}
+	return "recursiveai.org/go/oneui"
 }
 
 type rowFrame struct {
@@ -57,30 +85,37 @@ func (e *emitter) id(prefix string) string {
 
 func (e *emitter) imp(path string) { e.imports[path] = "" }
 
-func (g *generator) emitComponent(c *Component) ([]byte, error) {
+// emitFile renders one generated file for c: tag is its build constraint ("" for none) and body
+// writes its declarations. The file's imports are those body asked for.
+func (g *generator) emitFile(c *Component, tag string, body func(e *emitter)) ([]byte, error) {
 	rt := g.in.RuntimeImport
 	if rt == "" {
 		rt = "recursiveai.org/go/oneui"
 	}
 	e := &emitter{g: g, c: c, pt: g.tpl[c], imports: map[string]string{}, pkgs: map[string]string{}}
 	e.imports[rt] = ""
-	e.imports[rt+"/rt"] = ""
+	body(e)
+	return e.finish(tag, c.Pkg.Name)
+}
 
-	var body bytes.Buffer
-	saved := e.b
-	e.b = body
-	e.setters()
-	e.build()
-	e.w("\n// Update implements oneui.Component: it brings the nodes bound to the state in dirty up to date.\n")
-	e.w("func (c *%s) Update(dirty uint64) { c.Aux().(*rt.Scope).Run(dirty) }\n", c.Name)
-	body = e.b
-	e.b = saved
-
+// finish assembles the file: mark, build constraint, package clause, imports and the body.
+func (e *emitter) finish(tag, pkg string) ([]byte, error) {
 	var out bytes.Buffer
 	out.WriteString(GeneratedMark + "\n\n")
-	fmt.Fprintf(&out, "package %s\n\n", c.Pkg.Name)
+	if tag != "" {
+		fmt.Fprintf(&out, "//go:build %s\n\n", tag)
+	}
+	fmt.Fprintf(&out, "package %s\n\n", pkg)
 	var std, other []string
+	body := e.b.String()
 	for p := range e.imports {
+		name := e.imports[p]
+		if name == "" {
+			name = p[strings.LastIndex(p, "/")+1:]
+		}
+		if !strings.Contains(body, name+".") {
+			continue // the file does not use it
+		}
 		if !strings.Contains(p, ".") && !strings.Contains(strings.Split(p, "/")[0], ".") {
 			std = append(std, p)
 		} else {
@@ -104,7 +139,7 @@ func (g *generator) emitComponent(c *Component) ([]byte, error) {
 		}
 	}
 	out.WriteString(")\n\n")
-	out.Write(body.Bytes())
+	out.Write(e.b.Bytes())
 	src, err := format.Source(out.Bytes())
 	if err != nil {
 		return nil, fmt.Errorf("generated code does not parse: %w\n%s", err, out.String())
@@ -687,7 +722,11 @@ func (e *emitter) child(ch *Child, sv, parent, before string, top bool) {
 		alias := e.pkgAlias(ch.Comp.Pkg)
 		typ = alias + "." + typ
 	}
-	e.w("%s := &%s{}\n", v, typ)
+	if ch.Comp.Ctor {
+		e.w("%s := %s\n", v, ctorCall(typ))
+	} else {
+		e.w("%s := &%s{}\n", v, typ)
+	}
 	for _, p := range ch.Params {
 		name := p.Field.Name
 		switch {
@@ -732,4 +771,12 @@ func (e *emitter) pkgAlias(p *Package) string {
 	e.pkgs[p.ImportPath] = alias
 	e.imports[p.ImportPath] = alias
 	return alias
+}
+
+// ctorCall is the call of a component's New constructor; typ may be package-qualified.
+func ctorCall(typ string) string {
+	if i := strings.LastIndex(typ, "."); i >= 0 {
+		return typ[:i+1] + "New" + typ[i+1:] + "()"
+	}
+	return "New" + typ + "()"
 }

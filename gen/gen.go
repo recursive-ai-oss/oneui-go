@@ -155,6 +155,47 @@ func (g *generator) lookup(p *Package, name string) (*Component, lookupStatus) {
 // It never panics on bad input: problems are diagnostics, and a Go source file that does not
 // parse is returned as an error.
 func Generate(in Input) (*Result, error) {
+	g, main, err := analyze(in)
+	if err != nil {
+		return nil, err
+	}
+	res := &Result{Files: map[string][]byte{}}
+	res.Diagnostics = g.diags
+	if !res.HasErrors() {
+		if err := g.emit(res, main); err != nil {
+			return res, err
+		}
+	}
+	return res, nil
+}
+
+// Analysis is the checked form of a package: its diagnostics and, for every component with a
+// template, the template compiled to the IR that the generator turns into Go and that template
+// reload interprets.
+type Analysis struct {
+	// Diagnostics lists every problem, sorted like [Result.Diagnostics].
+	Diagnostics []Diagnostic
+	// Components are the package's components that have a template, by name order.
+	Components []*Component
+}
+
+// Analyze checks the templates of one package like [Generate], but generates nothing. It is for
+// tools that act on the checked template, such as template reload.
+func Analyze(in Input) (*Analysis, error) {
+	g, main, err := analyze(in)
+	if err != nil {
+		return nil, err
+	}
+	a := &Analysis{Diagnostics: g.diags}
+	for _, c := range main {
+		if g.tpl[c].tree != nil {
+			a.Components = append(a.Components, c)
+		}
+	}
+	return a, nil
+}
+
+func analyze(in Input) (*generator, []*Component, error) {
 	g := &generator{in: in, seen: map[Diagnostic]bool{}, tpl: map[*Component]*parsedTemplate{}}
 	byDir := map[string]map[string]string{}
 	for p, c := range in.Files {
@@ -172,12 +213,12 @@ func Generate(in Input) (*Result, error) {
 	var err error
 	g.main, err = loadPackage(in.Dir, in.ImportPath, byDir[in.Dir])
 	if err != nil {
-		return nil, fmt.Errorf("oneui: %w", err)
+		return nil, nil, fmt.Errorf("oneui: %w", err)
 	}
 	for _, l := range in.Libraries {
 		p, err := loadPackage(l.Dir, l.ImportPath, byDir[l.Dir])
 		if err != nil {
-			return nil, fmt.Errorf("oneui: %w", err)
+			return nil, nil, fmt.Errorf("oneui: %w", err)
 		}
 		g.libs = append(g.libs, p)
 		g.loadTemplates(p, false)
@@ -186,7 +227,6 @@ func Generate(in Input) (*Result, error) {
 	for _, c := range main {
 		g.checkComponent(c)
 	}
-	res := &Result{Files: map[string][]byte{}}
 	sort.Slice(g.diags, func(i, j int) bool {
 		a, b := g.diags[i], g.diags[j]
 		if a.File != b.File {
@@ -200,13 +240,7 @@ func Generate(in Input) (*Result, error) {
 		}
 		return a.ID < b.ID
 	})
-	res.Diagnostics = g.diags
-	if !res.HasErrors() {
-		if err := g.emit(res, main); err != nil {
-			return res, err
-		}
-	}
-	return res, nil
+	return g, main, nil
 }
 
 // loadTemplates matches templates to component structs, reports OUI0001 to OUI0003, parses the

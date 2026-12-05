@@ -435,7 +435,9 @@ func (k *checker) parseStmts(te *template.Expr) *Stmts {
 		return nil
 	}
 	body := f.Decls[0].(*ast.FuncDecl).Body
-	return k.stmts(c, te.Src, body.List)
+	st := k.stmts(c, te.Src, body.List)
+	st.Pos = te.Start
+	return st
 }
 
 func (k *checker) stmts(c *exprCtx, src string, list []ast.Stmt) *Stmts {

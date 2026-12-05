@@ -296,7 +296,7 @@ func (k *checker) listener(e *Elem, a *template.Attr, event string, eventPos tem
 		k.diagPos("OUI0020", eventPos, "unknown DOM event %q", event)
 		return
 	}
-	l := &Listener{Event: event}
+	l := &Listener{Event: event, Pos: a.ValuePos}
 	if te := singleExpr(a); te != nil {
 		if st := k.parseStmts(te); st != nil {
 			l.Inline = st
@@ -346,17 +346,24 @@ func (k *checker) bind(el *template.Element, e *Elem, a *template.Attr, prop, ty
 		k.diagPos("OUI0040", a.Pos, "bind:%s cannot be used on <%s>; bind:value goes on input, textarea and select, bind:checked on checkbox and radio inputs", prop, el.Tag)
 		return
 	}
-	if !a.HasValue || len(a.Value) != 1 || a.Value[0].Expr != nil {
+	if !a.HasValue || len(a.Value) != 1 {
 		k.diagPos("OUI0041", a.ValuePos, "bind:%s needs a state field to assign", prop)
 		return
 	}
-	// The target is bare text, not braced: parse it as a Go expression at the value's position.
-	text := a.Value[0].Lit
-	lead := len(text) - len(strings.TrimLeft(text, " \t"))
+	// The target is bare text, or braced (bind:value="{Name}"); parse it as a Go expression at the
+	// value's position.
+	var te *template.Expr
 	vp := a.ValuePos
-	vp.Col += lead
-	vp.Offset += lead
-	te := &template.Expr{Src: strings.TrimSpace(text), Start: vp, Open: a.ValuePos, Close: a.ValuePos}
+	if a.Value[0].Expr != nil {
+		te = a.Value[0].Expr
+		vp = te.Start
+	} else {
+		text := a.Value[0].Lit
+		lead := len(text) - len(strings.TrimLeft(text, " \t"))
+		vp.Col += lead
+		vp.Offset += lead
+		te = &template.Expr{Src: strings.TrimSpace(text), Start: vp, Open: a.ValuePos, Close: a.ValuePos}
+	}
 	n, c := k.parseExpr(te)
 	if n == nil {
 		return
@@ -835,5 +842,6 @@ func (k *checker) callbackParam(p *ChildParam, te *template.Expr) *ChildParam {
 	c.event = false
 	c.writes = map[ast.Stmt]*Write{}
 	p.Callback = k.stmts(c, te.Src, fl.Body.List)
+	p.Callback.Pos = te.Start
 	return p
 }

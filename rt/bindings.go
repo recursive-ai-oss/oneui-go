@@ -117,6 +117,12 @@ func Style(s *Scope, n oneui.Node, prop string, mask uint64, always bool, f func
 
 // Prop binds DOM property name ("value", "checked") of n to f.
 func Prop(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func() string) {
+	prop(s, n, name, mask, always, f)
+}
+
+// prop is Prop returning the last value written, which a two-way binding sets to the value the
+// user typed so the control is not written back what it already shows.
+func prop(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func() string) *string {
 	last := f()
 	ctx := s.Ctx
 	ctx.SetProperty(n, name, last)
@@ -126,24 +132,36 @@ func Prop(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func(
 			ctx.SetProperty(n, name, v)
 		}
 	})
+	return &last
 }
 
 // BindValue is bind:value: it keeps the value property of n equal to get()
 // and calls set with the control's value on each event of type event.
 func BindValue(s *Scope, n oneui.Node, event string, mask uint64, always bool, get func() string, set func(string)) {
-	Prop(s, n, "value", mask, always, get)
-	s.Ctx.AddListener(n, event, func(e *oneui.Event) { set(e.Value) })
+	last := prop(s, n, "value", mask, always, get)
+	l := s.Ctx.AddListener(n, event, func(e *oneui.Event) {
+		*last = e.Value
+		set(e.Value)
+	})
+	s.cleanups = append(s.cleanups, l.Remove)
 }
 
 // BindChecked is bind:checked for checkbox and radio inputs.
 func BindChecked(s *Scope, n oneui.Node, mask uint64, always bool, get func() bool, set func(bool)) {
-	Prop(s, n, "checked", mask, always, func() string { return strconv.FormatBool(get()) })
-	s.Ctx.AddListener(n, "change", func(e *oneui.Event) { set(e.Checked) })
+	last := prop(s, n, "checked", mask, always, func() string { return strconv.FormatBool(get()) })
+	l := s.Ctx.AddListener(n, "change", func(e *oneui.Event) {
+		*last = strconv.FormatBool(e.Checked)
+		set(e.Checked)
+	})
+	s.cleanups = append(s.cleanups, l.Remove)
 }
 
 // Listen adds a handler for DOM events of type typ on n.
 func Listen(s *Scope, n oneui.Node, typ string, h func(*oneui.Event)) {
-	s.Ctx.AddListener(n, typ, h)
+	l := s.Ctx.AddListener(n, typ, h)
+	// A node that outlives its scope (template reload keeps unchanged elements) must not keep the
+	// old handler.
+	s.cleanups = append(s.cleanups, l.Remove)
 }
 
 // Ref binds an element reference to n.

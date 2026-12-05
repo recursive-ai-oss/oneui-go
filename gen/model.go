@@ -129,6 +129,9 @@ type Component struct {
 	Slots []string
 	// HasTemplate is true when Name.html exists.
 	HasTemplate bool
+	// Ctor is true when the package has `func NewName() *Name`, which the
+	// generated code calls to create child instances so default state applies.
+	Ctor bool
 	// Hand is a component with no template: it takes any slot name.
 	Hand bool
 
@@ -136,6 +139,13 @@ type Component struct {
 	scope   string // scope attribute identifier, when the component has a stylesheet
 	cssText string // the stylesheet with its selectors scoped
 }
+
+// Body is the checked template of the component. It is nil for a component with no template.
+func (c *Component) Body() Block { return c.body }
+
+// Scope is the identifier in the data-oui-<id> attribute of the component's elements, and CSS the
+// scoped stylesheet text, both empty when the component has no stylesheet.
+func (c *Component) Scope() (id, css string) { return c.scope, c.cssText }
 
 func (c *Component) field(name string) *Field {
 	for _, f := range c.Fields {
@@ -166,13 +176,14 @@ type Package struct {
 	Shapes     map[string]shape
 	Files      []string // Go file names in order
 	methods    map[string]bool
+	ctors      map[string]bool // NewX functions taking nothing and returning *X
 }
 
 // loadPackage parses the Go files of one directory.
 func loadPackage(dir, importPath string, files map[string]string) (*Package, error) {
 	pkg := &Package{Dir: dir, ImportPath: importPath, Comps: map[string]*Component{}, Records: map[string]*Record{},
 		Consts: map[string]*Type{}, Dups: map[string]bool{}, Nested: map[string]bool{}, Shapes: map[string]shape{},
-		methods: map[string]bool{}}
+		methods: map[string]bool{}, ctors: map[string]bool{}}
 	names := make([]string, 0, len(files))
 	for n := range files {
 		names = append(names, n)
@@ -231,6 +242,9 @@ func loadPackage(dir, importPath string, files map[string]string) (*Package, err
 				if d.Recv != nil && len(d.Recv.List) == 1 {
 					pkg.methods[recvName(d.Recv.List[0].Type)+"."+d.Name.Name] = true
 				}
+				if d.Recv == nil && strings.HasPrefix(d.Name.Name, "New") && d.Type.Params.NumFields() == 0 && d.Type.Results.NumFields() == 1 {
+					pkg.ctors[d.Name.Name[3:]] = true
+				}
 				if d.Recv == nil && d.Body != nil {
 					ast.Inspect(d.Body, func(n ast.Node) bool {
 						if ts, ok := n.(*ast.TypeSpec); ok {
@@ -262,6 +276,7 @@ func loadPackage(dir, importPath string, files map[string]string) (*Package, err
 		if embedsBase(s.st) {
 			c := &Component{Name: s.spec.Name.Name, Pkg: pkg, Methods: map[string]*Method{}}
 			pkg.fillComponent(c, s.st)
+			c.Ctor = pkg.ctors[c.Name]
 			pkg.Comps[c.Name] = c
 		}
 	}
