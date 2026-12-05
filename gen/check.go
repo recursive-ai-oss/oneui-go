@@ -98,7 +98,7 @@ func (k *checker) syntaxError(te *template.Expr, err error, shift int) {
 // typed parses and types a binding.
 func (k *checker) typed(te *template.Expr) *Expr {
 	n, c := k.parseExpr(te)
-	x := &Expr{Src: te.Src, Start: te.Start, Rows: c.rows, Uses: c.uses, Imports: c.imps}
+	x := &Expr{Src: te.Src, Start: te.Start, Rows: c.rows, Uses: c.uses, Imports: c.imps, Fset: c.fset}
 	if n == nil {
 		x.Type = &Type{Kind: KInvalid}
 		return x
@@ -439,7 +439,7 @@ func (k *checker) parseStmts(te *template.Expr) *Stmts {
 }
 
 func (k *checker) stmts(c *exprCtx, src string, list []ast.Stmt) *Stmts {
-	s := &Stmts{Src: src, List: list, Uses: c.uses, Writes: c.writes, Imports: c.imps, Rows: c.rows}
+	s := &Stmts{Fset: c.fset, Src: src, List: list, Uses: c.uses, Writes: c.writes, Imports: c.imps, Rows: c.rows}
 	for _, st := range list {
 		k.stmt(c, st)
 	}

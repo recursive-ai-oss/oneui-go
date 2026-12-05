@@ -24,7 +24,7 @@ const (
 	KSlice
 	KFunc   // func(): a callback ("action")
 	KRecord // a named struct declared in the package
-	KRef    // ElementRef
+	KRef    // oneui.Ref, the reference to an element
 	KAny    // the event payload and other values the checker lets through
 	KVoid   // a call that returns nothing
 )
@@ -78,7 +78,7 @@ func (t *Type) String() string {
 	case KRecord:
 		return t.Name
 	case KRef:
-		return "oneui.ElementRef"
+		return "oneui.Ref"
 	}
 	return "any"
 }
@@ -211,7 +211,7 @@ func loadPackage(dir, importPath string, files map[string]string) (*Package, err
 						sh := shape{generic: s.TypeParams != nil}
 						if st, ok := s.Type.(*ast.StructType); ok {
 							sh.isStruct = true
-							sh.embedsComp = embedsComponent(st)
+							sh.embedsComp = embedsBase(st)
 							if s.TypeParams == nil {
 								structs = append(structs, structDecl{s, st})
 							}
@@ -244,7 +244,7 @@ func loadPackage(dir, importPath string, files map[string]string) (*Package, err
 	}
 	// record shells first so field types can refer to each other
 	for _, s := range structs {
-		if !embedsComponent(s.st) {
+		if !embedsBase(s.st) {
 			pkg.Records[s.spec.Name.Name] = &Record{Name: s.spec.Name.Name, Fields: map[string]*Type{}}
 		}
 	}
@@ -259,7 +259,7 @@ func loadPackage(dir, importPath string, files map[string]string) (*Package, err
 		}
 	}
 	for _, s := range structs {
-		if embedsComponent(s.st) {
+		if embedsBase(s.st) {
 			c := &Component{Name: s.spec.Name.Name, Pkg: pkg, Methods: map[string]*Method{}}
 			pkg.fillComponent(c, s.st)
 			pkg.Comps[c.Name] = c
@@ -337,9 +337,9 @@ func typeTail(e ast.Expr) string {
 	return ""
 }
 
-func embedsComponent(st *ast.StructType) bool {
+func embedsBase(st *ast.StructType) bool {
 	for _, f := range st.Fields.List {
-		if len(f.Names) == 0 && typeTail(f.Type) == "Component" {
+		if len(f.Names) == 0 && typeTail(f.Type) == "Base" {
 			return true
 		}
 	}
@@ -411,11 +411,11 @@ func (p *Package) typeOf(e ast.Expr) *Type {
 			return &Type{Kind: KFunc}
 		}
 	case *ast.SelectorExpr:
-		if e.Sel.Name == "ElementRef" {
+		if e.Sel.Name == "Ref" || e.Sel.Name == "ElementRef" {
 			return &Type{Kind: KRef}
 		}
 	case *ast.StarExpr:
-		if s, ok := e.X.(*ast.SelectorExpr); ok && s.Sel.Name == "ElementRef" {
+		if s, ok := e.X.(*ast.SelectorExpr); ok && (s.Sel.Name == "Ref" || s.Sel.Name == "ElementRef") {
 			return &Type{Kind: KRef}
 		}
 	}

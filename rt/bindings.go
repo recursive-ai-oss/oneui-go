@@ -1,0 +1,153 @@
+package rt
+
+import (
+	"strconv"
+
+	"recursiveai.org/go/oneui"
+)
+
+// Each function below creates what it binds, writes the first value and
+// registers a binding that writes again only when the value differs from the
+// last one written.
+
+// Text creates a text node bound to f.
+func Text(s *Scope, mask uint64, always bool, f func() string) oneui.Node {
+	last := f()
+	n := s.Ctx.CreateText(last)
+	ctx := s.Ctx
+	s.add(mask, always, func() {
+		if v := f(); v != last {
+			last = v
+			ctx.SetText(n, v)
+		}
+	})
+	return n
+}
+
+// Attr binds attribute name of n to f; the attribute is always present.
+func Attr(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func() string) {
+	last := f()
+	ctx := s.Ctx
+	ctx.SetAttribute(n, name, last)
+	s.add(mask, always, func() {
+		if v := f(); v != last {
+			last = v
+			ctx.SetAttribute(n, name, v)
+		}
+	})
+}
+
+// AttrOpt binds attribute name of n to f; an empty value removes the attribute.
+func AttrOpt(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func() string) {
+	last := f()
+	ctx := s.Ctx
+	if last != "" {
+		ctx.SetAttribute(n, name, last)
+	}
+	s.add(mask, always, func() {
+		v := f()
+		if v == last {
+			return
+		}
+		last = v
+		if v == "" {
+			ctx.RemoveAttribute(n, name)
+		} else {
+			ctx.SetAttribute(n, name, v)
+		}
+	})
+}
+
+// BoolAttr binds the presence of attribute name of n to f.
+func BoolAttr(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func() bool) {
+	last := f()
+	ctx := s.Ctx
+	if last {
+		ctx.SetAttribute(n, name, "")
+	}
+	s.add(mask, always, func() {
+		v := f()
+		if v == last {
+			return
+		}
+		last = v
+		if v {
+			ctx.SetAttribute(n, name, "")
+		} else {
+			ctx.RemoveAttribute(n, name)
+		}
+	})
+}
+
+// Class binds whether n has class name to f.
+func Class(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func() bool) {
+	last := f()
+	ctx := s.Ctx
+	if last {
+		ctx.SetClass(n, name, true)
+	}
+	s.add(mask, always, func() {
+		if v := f(); v != last {
+			last = v
+			ctx.SetClass(n, name, v)
+		}
+	})
+}
+
+// Style binds inline style property prop of n to f; an empty value removes it.
+func Style(s *Scope, n oneui.Node, prop string, mask uint64, always bool, f func() string) {
+	last := f()
+	ctx := s.Ctx
+	if last != "" {
+		ctx.SetStyle(n, prop, last)
+	}
+	s.add(mask, always, func() {
+		v := f()
+		if v == last {
+			return
+		}
+		last = v
+		if v == "" {
+			ctx.RemoveStyle(n, prop)
+		} else {
+			ctx.SetStyle(n, prop, v)
+		}
+	})
+}
+
+// Prop binds DOM property name ("value", "checked") of n to f.
+func Prop(s *Scope, n oneui.Node, name string, mask uint64, always bool, f func() string) {
+	last := f()
+	ctx := s.Ctx
+	ctx.SetProperty(n, name, last)
+	s.add(mask, always, func() {
+		if v := f(); v != last {
+			last = v
+			ctx.SetProperty(n, name, v)
+		}
+	})
+}
+
+// BindValue is bind:value: it keeps the value property of n equal to get()
+// and calls set with the control's value on each event of type event.
+func BindValue(s *Scope, n oneui.Node, event string, mask uint64, always bool, get func() string, set func(string)) {
+	Prop(s, n, "value", mask, always, get)
+	s.Ctx.AddListener(n, event, func(e *oneui.Event) { set(e.Value) })
+}
+
+// BindChecked is bind:checked for checkbox and radio inputs.
+func BindChecked(s *Scope, n oneui.Node, mask uint64, always bool, get func() bool, set func(bool)) {
+	Prop(s, n, "checked", mask, always, func() string { return strconv.FormatBool(get()) })
+	s.Ctx.AddListener(n, "change", func(e *oneui.Event) { set(e.Checked) })
+}
+
+// Listen adds a handler for DOM events of type typ on n.
+func Listen(s *Scope, n oneui.Node, typ string, h func(*oneui.Event)) {
+	s.Ctx.AddListener(n, typ, h)
+}
+
+// Ref binds an element reference to n.
+func Ref(s *Scope, r *oneui.Ref, n oneui.Node) { r.Bind(s.Ctx, n) }
+
+// Format renders a value of any type as text, with no locale.
+func Format(v any) string { return oneui.Format(v) }

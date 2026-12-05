@@ -2,6 +2,7 @@ package gen
 
 import (
 	"go/ast"
+	"go/token"
 
 	"recursiveai.org/go/oneui/template"
 )
@@ -28,6 +29,7 @@ const (
 type Expr struct {
 	Src   string
 	Node  ast.Expr
+	Fset  *token.FileSet
 	Type  *Type
 	Start template.Pos
 	Deps  uint64          // bit set of the state and param fields read
@@ -40,6 +42,7 @@ type Expr struct {
 
 // Stmts is the body of an event handler or callback written inline.
 type Stmts struct {
+	Fset    *token.FileSet
 	Src     string
 	List    []ast.Stmt
 	Uses    map[*ast.Ident]Use

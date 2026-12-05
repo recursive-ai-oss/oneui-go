@@ -320,7 +320,7 @@ func (k *checker) listener(e *Elem, a *template.Attr, event string, eventPos tem
 		k.diagPos("OUI0022", a.ValuePos, "handler %s must not return a value", name)
 		return
 	case len(m.Params) == 0:
-	case len(m.Params) == 1 && (m.Params[0].TypeName == payload || m.Params[0].TypeName == "DomEvent"):
+	case len(m.Params) == 1 && (m.Params[0].TypeName == payload || m.Params[0].TypeName == "DomEvent" || m.Params[0].TypeName == "Event"):
 		l.Payload = true
 	default:
 		k.diagPos("OUI0022", a.ValuePos, "handler %s must be func() or take the event payload %s", name, payload)
@@ -361,7 +361,7 @@ func (k *checker) bind(el *template.Element, e *Elem, a *template.Attr, prop, ty
 	if n == nil {
 		return
 	}
-	x := &Expr{Src: te.Src, Node: n, Start: vp, Rows: c.rows, Uses: c.uses, Imports: c.imps}
+	x := &Expr{Src: te.Src, Node: n, Start: vp, Rows: c.rows, Uses: c.uses, Imports: c.imps, Fset: c.fset}
 	var tw *TwoWay
 	if id, isID := n.(*ast.Ident); isID {
 		f := k.comp.field(id.Name)

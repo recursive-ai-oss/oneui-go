@@ -1,6 +1,6 @@
 // Package gen compiles component templates and scoped stylesheets into Go.
 //
-// A component is a Go struct that embeds oneui.Component, an HTML template
+// A component is a Go struct that embeds oneui.Base, an HTML template
 // with the same name (Counter.html) and an optional stylesheet (Counter.css).
 // Generate checks every name in the template against the struct and writes
 // plain Go that creates the nodes and updates only the nodes bound to state
@@ -10,7 +10,7 @@
 // # The struct
 //
 //	type Counter struct {
-//		oneui.Component
+//		oneui.Base
 //		Count int    `oneui:"state"`
 //		Title string `oneui:"param,required"`
 //		Input oneui.ElementRef
@@ -258,10 +258,10 @@ func (g *generator) loadTemplates(p *Package, report bool) []*Component {
 			shapeDiag("OUI0003", fmt.Sprintf("%s is declared inside a function; declare it at the top level", name), true)
 			continue
 		case !declared:
-			shapeDiag("OUI0001", fmt.Sprintf("%s.html has no component: declare `type %s struct { oneui.Component }`", name, name), false)
+			shapeDiag("OUI0001", fmt.Sprintf("%s.html has no component: declare `type %s struct { oneui.Base }`", name, name), false)
 			continue
 		case sh.generic || !sh.isStruct || !sh.embedsComp:
-			shapeDiag("OUI0003", fmt.Sprintf("%s must be a non-generic struct type that embeds oneui.Component", name), true)
+			shapeDiag("OUI0003", fmt.Sprintf("%s must be a non-generic struct type that embeds oneui.Base", name), true)
 			continue
 		}
 		c := p.Comps[name]
