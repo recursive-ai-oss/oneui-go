@@ -35,4 +35,4 @@ func main() {
 }
 ```
 
-`examples/browser` builds and runs it (`./build.sh`, then serve the folder). Browser tests run in headless Chrome through the conformance kit's rig (`rigs/browser/wasmtest.py`); see `browser/host_js_test.go`.
+`examples/browser` builds and runs it (`./build.sh`, then serve the folder). The browser package's tests (`browser/host_js_test.go`) run in a real page: build the test binary with `GOOS=js GOARCH=wasm go test -c ./browser` and host it, with Go's `wasm_exec.js`, in a headless browser.

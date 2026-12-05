@@ -145,8 +145,9 @@ func escAttr(sb *strings.Builder, s string) {
 // HTML returns the canonical serialisation of the document's top-level
 // nodes: class list first, then attributes, inline style properties and DOM
 // properties (written as .name="value"), each group sorted by name; void
-// elements have no end tag; text and attribute values are escaped. It is the
-// form the OneApp conformance kit compares.
+// elements have no end tag; text and attribute values are escaped. Two
+// documents with the same content serialise to the same string, so it is a
+// stable form to compare in tests.
 func (d *Document) HTML() string { return d.root.innerHTML(false) }
 
 // HTML returns the canonical serialisation of n and its subtree (see

@@ -2,9 +2,9 @@
 
 package browser_test
 
-// These tests run in a real page: build the test binary for GOOS=js GOARCH=wasm and run it with
-// rigs/browser/wasmtest.py of the conformance kit, which hosts it in headless Chrome. The page's
-// DOM is the oracle: every expectation reads Chrome back.
+// These tests run in a real page: build the test binary for GOOS=js GOARCH=wasm and host it,
+// with Go's wasm_exec.js, in a headless browser. The page's DOM is the oracle: every
+// expectation reads the browser back.
 
 import (
 	"strconv"
