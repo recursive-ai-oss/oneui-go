@@ -3,6 +3,7 @@ package renderdiff
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"recursiveai.org/go/oneui"
 	"recursiveai.org/go/oneui/oneuitest"
@@ -82,4 +83,30 @@ func TestRenderHTMLWriteError(t *testing.T) {
 	if fw.n != 1 {
 		t.Errorf("%d writes after the first failed", fw.n-1)
 	}
+}
+
+// FuzzRenderHTML renders a Page whose text, class and style inputs are arbitrary strings and
+// compares it with the mounted document, for escaping, class-token and style differences.
+func FuzzRenderHTML(f *testing.F) {
+	f.Add("t", "a b", "red", "n", 3, true)
+	f.Add(`<&">`, "open  wide\tx", "", "\u00a0é", 0, false)
+	f.Add("", "\x00 \f", "a;b", "&amp;", -1, true)
+	f.Fuzz(func(t *testing.T, title, extra, color, tag string, count int, open bool) {
+		if len(title)+len(extra)+len(color)+len(tag) > 1<<12 {
+			t.Skip()
+		}
+		if !utf8.ValidString(title + extra + color + tag) {
+			t.Skip("the reference document keeps invalid UTF-8 as is, which this comparison does not need")
+		}
+		p := &Page{Title: title, Extra: extra, Color: color, Count: count, Open: open,
+			Items: []Item{{ID: 1, Title: title, Done: open, Tags: []string{tag}}}, Names: []string{tag}}
+		var sb strings.Builder
+		if err := p.RenderHTML(&sb); err != nil {
+			t.Fatal(err)
+		}
+		page := oneuitest.Mount(t, p)
+		if got, want := sb.String(), page.HTML(); got != want {
+			t.Fatalf("RenderHTML differs from the mounted document\nRenderHTML: %s\nmount:      %s", got, want)
+		}
+	})
 }

@@ -18,7 +18,7 @@ targets=(
 	"./dom FuzzCompile" "./dom FuzzApply"
 	"./browser FuzzDecodeEvent" "./ui FuzzStyleSheetRule"
 	"./ui FuzzParseLength" "./ui FuzzParseEasing"
-	"./ui FuzzHex" "./ui/kit FuzzGraphemeBreaks"
+	"./ui FuzzHex" "./ui/kit FuzzGraphemeBreaks" "./internal/renderdiff FuzzRenderHTML"
 )
 run() {
 	set -- $1
