@@ -17,10 +17,9 @@
 //
 //	tree := ui.NewTree(ui.MonospaceMeasurer{})
 //	tree.SetViewport(640, 360, 1)
-//	tree.Root().Add(ui.Column(
-//		ui.Label("Hello"),
-//		ui.Button("Count", func() { n++ }),
-//	).Padding(ui.Px(16)).Gap(ui.Px(8)))
+//	screen := ui.Column().Padding(ui.Px(16)).Gap(ui.Px(8))
+//	_ = screen.Add(ui.Label("Hello"), ui.Button("Count", func() { n++ }))
+//	_ = tree.Root().Add(screen)
 //	tree.Update()
 //	list := tree.Frame()
 //

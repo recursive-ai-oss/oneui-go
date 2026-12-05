@@ -114,6 +114,8 @@ func (g *InputGlyphs) Observe(e *ui.Event) {
 // follows the current device on every Update: role "img", value
 // "<device>:<name>" in lower case, and a class of the device name (or
 // "unbound" when the action has no control).
+//
+// Options read: [ID].
 func InputGlyph(g *InputGlyphs, action string, opt ...Option) *ui.Element {
 	id := newOptions(opt).id
 	e := ui.NewElement("InputGlyph").SetRole("img")

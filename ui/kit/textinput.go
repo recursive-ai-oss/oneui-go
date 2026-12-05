@@ -146,6 +146,8 @@ func NewTextInput(o TextInputOptions) *TextInput {
 }
 
 // TextField is shorthand for a [TextInput] over a getter and setter.
+//
+// Options read: [ID] and [Placeholder].
 func TextField(get func() string, set func(string), opt ...Option) *TextInput {
 	o := newOptions(opt)
 	placeholder, id := o.placeholder, o.id

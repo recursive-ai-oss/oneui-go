@@ -4,6 +4,22 @@ A pure-Go component model. A component is an HTML template, optional scoped CSS 
 
 Licence: MIT OR Apache-2.0.
 
+## State and generated code
+
+A field tagged `oneui:"state"` gets two generated methods: `SetX` replaces the value (and updates the bound nodes only when it changed, for types Go can compare; for slices, maps and structs holding them it always updates) and `NotifyXChanged` tells the component the value was changed in place. Generated files call the support package `rt`, which is versioned with the generator and is outside the compatibility promise: regenerate after upgrading. A generated file built against another runtime version stops at start-up with a message that says so.
+
+## Testing a component
+
+`oneui/oneuitest` mounts a component in the reference document, with a manual clock:
+
+```go
+page := oneuitest.Mount(t, &counter.Counter{})
+page.Click("button")
+if got := page.Text("button"); got != "Clicked 1 times" {
+	t.Fatal(got)
+}
+```
+
 ## In the browser
 
 `recursiveai.org/go/oneui/browser` (`GOOS=js GOARCH=wasm`) applies change sets to the page's real DOM, routes DOM events back to your handlers and registers components as custom elements:

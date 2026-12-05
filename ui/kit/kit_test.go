@@ -291,3 +291,26 @@ func Example_textInput() {
 	fmt.Println(name, f.CaretIndex())
 	// Output: Ade 3
 }
+
+// A button and a toggle over a flag: the required arguments come first, the
+// optional ones are options.
+func ExampleToggle() {
+	tr := ui.NewTree(ui.MonospaceMeasurer{})
+	host := NewHost(tr, Theme(Dark()), WithClipboard(&MemoryClipboard{}))
+	on := false
+	t := Toggle("Notifications", func() bool { return on }, func(v bool) { on = v }, ID("notify"))
+	_ = tr.Root().Add(t, Button("Save", func() { fmt.Println("saved", on) }, ID("save"), Kind(ButtonPrimary)))
+	_ = tr.SetViewport(400, 100, 1)
+	tr.Update()
+	click := func(id string) {
+		e := tr.Find(id)
+		r := e.Bounds()
+		x, y := r.X+r.W/2, r.Y+r.H/2
+		host.Dispatch(&ui.Event{Kind: ui.PointerMove, X: x, Y: y})
+		host.Dispatch(&ui.Event{Kind: ui.PointerDown, X: x, Y: y})
+		host.Dispatch(&ui.Event{Kind: ui.PointerUp, X: x, Y: y})
+	}
+	click("notify")
+	click("save")
+	// Output: saved true
+}

@@ -62,6 +62,8 @@ func (k ButtonKind) apply(e *ui.Element) {
 // or activated with Enter, Space or the activate action; it may be nil. The
 // element has kind "Button", role "button", the classes "kit-focusable" and
 // the kind's name (none for [ButtonNormal]), and its value is the label.
+//
+// Options read: [ID] and [Kind].
 func Button(text string, onClick func(), opt ...Option) *ui.Element {
 	o := newOptions(opt)
 	id, kind := o.id, o.kind
@@ -76,6 +78,8 @@ func Button(text string, onClick func(), opt ...Option) *ui.Element {
 }
 
 // ButtonFunc is like [Button] with a label read afresh on every Update.
+//
+// Options read: [ID] and [Kind].
 func ButtonFunc(label func() string, onClick func(), opt ...Option) *ui.Element {
 	o := newOptions(opt)
 	id, kind := o.id, o.kind
@@ -95,6 +99,8 @@ func ButtonFunc(label func() string, onClick func(), opt ...Option) *ui.Element 
 // ToggleButton returns a button that shows a boolean. get is read on every
 // Update; a click calls set with the opposite value. While on it has the
 // class "pressed" and Toggled reports true.
+//
+// Options read: [ID] and [Kind].
 func ToggleButton(text string, get func() bool, set func(bool), opt ...Option) *ui.Element {
 	e := Button(text, nil, opt...)
 	refresh := func(el *ui.Element) {
@@ -110,6 +116,8 @@ func ToggleButton(text string, get func() bool, set func(bool), opt ...Option) *
 
 // Toggle returns a labelled checkbox: kind "Toggle", role "checkbox", class
 // "checked" while on, and a value of "true" or "false".
+//
+// Options read: [ID].
 func Toggle(label string, get func() bool, set func(bool), opt ...Option) *ui.Element {
 	id := newOptions(opt).id
 	e := control("Toggle", id, "checkbox")
@@ -138,6 +146,8 @@ type Choice[T comparable] struct {
 // returns is selected and is the only one that takes Tab focus. Arrow keys
 // along the group's axis (Down and Up, or Right and Left when horizontal)
 // select and focus the neighbouring option. Options have the ids "<id>/<i>".
+//
+// Options read: [ID] and [Horizontal].
 func RadioGroup[T comparable](choices []Choice[T], get func() T, set func(T), opt ...Option) *ui.Element {
 	o := newOptions(opt)
 	id, horizontal := o.id, o.horizontal
@@ -230,6 +240,8 @@ func snapTo[T Number](v, lo, hi, step T) T {
 // PageDown by ten steps, Home and End jump to the ends; the pointer sets the
 // value from its position on the track. set runs only when the value
 // changes. Role "slider"; the element's value is the number as text.
+//
+// Options read: [ID] and [ShowValue].
 func Slider[T Number](get func() T, set func(T), min, max, step T, opt ...Option) *ui.Element {
 	o := newOptions(opt)
 	id, showValue := o.id, o.showValue
@@ -310,6 +322,8 @@ func Slider[T Number](get func() T, set func(T), min, max, step T, opt ...Option
 // NumberStepper returns an integer field with minus and plus buttons
 // ("<id>/minus", "<id>/plus"), role "spinbutton". The same keys as
 // [Slider] apply; the value stays within [min, max].
+//
+// Options read: [ID].
 func NumberStepper(get func() int, set func(int), min, max, step int, opt ...Option) *ui.Element {
 	id := newOptions(opt).id
 	e := control("Stepper", id, "spinbutton")
@@ -367,6 +381,8 @@ func max2(a, b int) int {
 
 // Progress returns a progress bar showing get()/max as a fraction between
 // 0 and 1 (kind "Progress", role "progressbar", value the fraction as text).
+//
+// Options read: [ID].
 func Progress(get func() float64, max float64, opt ...Option) *ui.Element {
 	id := newOptions(opt).id
 	e := ui.NewElement("Progress").SetRole("progressbar")
@@ -394,6 +410,8 @@ func Progress(get func() float64, max float64, opt ...Option) *ui.Element {
 // Enter or Space on it, opens the popup and focuses the chosen option;
 // focus stays inside while open; choosing an option or pressing Escape
 // closes it and returns focus to the head.
+//
+// Options read: [ID] and [Placeholder].
 func Dropdown[T comparable](choices []Choice[T], get func() T, set func(T), opt ...Option) *ui.Element {
 	o := newOptions(opt)
 	id, placeholder := o.id, o.placeholder
@@ -489,6 +507,8 @@ type TabPage struct {
 // ("<id>/panel/<i>", role "tabpanel"); only the selected panel is visible and
 // only the selected tab takes Tab focus. Left and Right on a tab, and
 // Ctrl+PageDown and Ctrl+PageUp from anywhere inside, change the selection.
+//
+// Options read: [ID].
 func Tabs(pages []TabPage, get func() int, set func(int), opt ...Option) *ui.Element {
 	id := newOptions(opt).id
 	root := ui.NewElement("Tabs").Column()
@@ -601,6 +621,8 @@ type ScrollView struct {
 }
 
 // NewScrollView builds a [ScrollView].
+//
+// Options read: [ID] and [Horizontal].
 func NewScrollView(content *ui.Element, opt ...Option) *ScrollView {
 	o := newOptions(opt)
 	id, horizontal := o.id, o.horizontal

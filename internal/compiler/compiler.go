@@ -24,7 +24,7 @@ type Diagnostic struct {
 }
 
 // Error formats the diagnostic as file:line:col: ID: message.
-func (d *Diagnostic) Error() string {
+func (d Diagnostic) Error() string {
 	if d.ID == "" {
 		return fmt.Sprintf("%s:%d:%d: %s", d.File, d.Line, d.Col, d.Msg)
 	}

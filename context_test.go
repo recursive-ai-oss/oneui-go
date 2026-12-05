@@ -809,3 +809,30 @@ func TestRuntimeSlotAtDisposeAndReport(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Stop reports whether it prevented the call, like time.Timer.Stop.
+func TestTimerStopReportsWhetherItStopped(t *testing.T) {
+	_, ctx := newDoc(t)
+	clock := &oneui.ManualScheduler{}
+	ctx.SetScheduler(clock)
+	mustT := func(tm *oneui.Timer, err error) *oneui.Timer {
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tm
+	}
+	fired := mustT(ctx.SetTimeout(time.Second, func() {}))
+	clock.Advance(2 * time.Second)
+	if fired.Stop() {
+		t.Error("Stop after the timeout fired reported true")
+	}
+	pending := mustT(ctx.SetTimeout(time.Second, func() { t.Error("stopped timer ran") }))
+	if !pending.Stop() || pending.Stop() {
+		t.Error("Stop on a pending timer: want true then false")
+	}
+	clock.Advance(2 * time.Second)
+	var nilTimer *oneui.Timer
+	if nilTimer.Stop() {
+		t.Error("nil Timer.Stop reported true")
+	}
+}

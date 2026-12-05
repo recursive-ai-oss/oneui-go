@@ -1,47 +1,3 @@
-// Package oneui is the component runtime: it mounts components, tracks their
-// state, routes events, runs timers and writes every mutation to a document as
-// a stream of change sets ([recursiveai.org/go/oneui/changeset]).
-//
-// # Two layers
-//
-// The low level is [Context]: allocate nodes, record changes, batch and commit
-// them, add listeners, schedule timers, ask layout questions. It needs no
-// templates; hand-written components and tools use it directly.
-//
-// The happy path is a component: a Go struct that embeds [Base] and implements
-// [Component]. `oneui generate` writes that code from an HTML template,
-// scoped CSS and the struct: Build creates the nodes once, state setters call
-// [Base.Invalidate] with the state's bit, and Update rewrites only the nodes
-// bound to the state that changed. Nothing is diffed and nothing is reflected.
-//
-// # What generated code calls
-//
-// The contract between the generator and this package is the exported API
-// declared in this file and context.go. In the order generated code uses it:
-//
-//   - A component embeds [Base] and implements [Component.Build] and
-//     [Component.Update]. State lives in plain fields behind generated
-//     setters; a setter that changes the value calls [Base.Invalidate](bit),
-//     with bit < 64 numbering the component's state.
-//   - Build(parent, before) creates elements with [Context.CreateElement] (or
-//     CreateElementNS inside <svg>), sets static attributes, adds listeners
-//     with [Context.AddListener], builds child nodes and components
-//     ([Base.Mount]), inserts the finished subtree into parent before the
-//     sibling before ([Append] for the end) and calls [Base.Adopt] for each top-level node
-//     it inserted, so unmounting removes them.
-//   - Update(dirty) runs when state bits are set: for each bit it writes the
-//     nodes that read that state with SetText, SetAttribute, SetClass,
-//     SetStyle and SetProperty, and reconciles each-blocks with [Rows].
-//   - Element references are [ElementRef] fields bound with [ElementRef.Bind].
-//   - Lifecycle: optional [Mounter] and [Disposer] methods.
-//   - Timers: [Base.SetTimeout] and [Base.SetInterval]; they stop when the
-//     component is unmounted.
-//
-// # Threading
-//
-// A [Context], its components and the document they write to belong to one
-// goroutine. Use [Loop] to give them one and [Loop.Post] to call in from
-// others.
 package oneui
 
 import (
@@ -442,6 +398,10 @@ func (r *ElementRef) IsInert() (bool, error) {
 
 // ErrDuplicateKey is returned by [Rows.Sync] when a key appears twice.
 var ErrDuplicateKey = errors.New("oneui: duplicate key in a keyed list")
+
+// Rows, RowOps, NewRows and StableRows are for generated code: the generated
+// each-block reconciliation is built on them, and hand-written components may
+// use them the same way.
 
 // RowOps are the callbacks of [Rows]. R is whatever the generated code keeps
 // per row (its nodes, its child component).

@@ -64,8 +64,9 @@ type Diagnostic struct {
 	Msg string
 }
 
-// Error implements error.
-func (d *Diagnostic) Error() string { return (*compiler.Diagnostic)(d).Error() }
+// Error implements error. It has a value receiver, so both a Diagnostic and a
+// *Diagnostic are errors.
+func (d Diagnostic) Error() string { return compiler.Diagnostic(d).Error() }
 
 func fromCompiler(ds []compiler.Diagnostic) []Diagnostic {
 	out := make([]Diagnostic, len(ds))

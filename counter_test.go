@@ -39,9 +39,9 @@ func (c *counter) Build(parent, before oneui.NodeID) {
 	a := ctx.CreateText("Clicked ")
 	c.text = ctx.CreateText(strconv.Itoa(c.count))
 	b := ctx.CreateText(" times")
-	ctx.Insert(btn, a, 0)
-	ctx.Insert(btn, c.text, 0)
-	ctx.Insert(btn, b, 0)
+	ctx.Insert(btn, a, oneui.Append)
+	ctx.Insert(btn, c.text, oneui.Append)
+	ctx.Insert(btn, b, oneui.Append)
 	ctx.Insert(parent, btn, before)
 	c.Adopt(btn)
 }
@@ -58,7 +58,6 @@ func newDoc(t testing.TB) (*dom.Document, *oneui.Context) {
 	t.Helper()
 	d := dom.New()
 	ctx := oneui.New(d)
-	d.SetDispatcher(ctx)
 	return d, ctx
 }
 

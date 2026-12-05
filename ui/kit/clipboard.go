@@ -1,8 +1,3 @@
-// Package kit is the component kit built on the retained tree: buttons,
-// toggles, radio groups, sliders, steppers, dropdowns, tabs, dialogs, lists,
-// tables, scroll views and text inputs, a light and a dark theme, input
-// glyphs and tooltips. Every widget is a [ui.Element] subtree built from
-// public tree API, so applications can build their own beside them.
 package kit
 
 import (

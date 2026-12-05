@@ -658,3 +658,20 @@ func TestDeepTreeRemoval(t *testing.T) {
 		t.Fatalf("%d nodes", b.d.Len())
 	}
 }
+
+func TestQueryNotFoundAndNodeActions(t *testing.T) {
+	b := newBuilder(t)
+	btn := b.el(1, "button")
+	b.flush()
+	if _, err := b.d.Query("a"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("no match: %v", err)
+	}
+	n, err := b.d.Query("button")
+	if err != nil || n.ID() != btn {
+		t.Fatalf("match: %v %v", n, err)
+	}
+	n.SetBox(changeset.Rect{W: 5, H: 6})
+	if r, ok := b.d.BoundingClientRect(btn); !ok || r.W != 5 || r.H != 6 {
+		t.Fatalf("box %v %v", r, ok)
+	}
+}

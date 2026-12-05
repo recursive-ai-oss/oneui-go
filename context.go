@@ -79,8 +79,8 @@ func WithQueries(q changeset.Queries) Option { return func(c *Context) { c.queri
 // [Context.Err]). The function runs on the context's goroutine.
 func WithErrorHandler(f func(error)) Option { return func(c *Context) { c.diag = f } }
 
-// SourceLocation says where an element was written in its template. Debug
-// builds record it for hot reload and tooling.
+// SourceLocation says where an element was written in its template. Programs
+// built with the oneui_reload tag record it for template reload and tooling.
 type SourceLocation struct {
 	File string
 	Line int
@@ -108,6 +108,23 @@ type Listener struct {
 //
 // A Context and everything attached to it belong to one goroutine (the UI
 // goroutine). To call in from others, use [Loop.Post] or a host's equivalent.
+//
+// # Methods by audience
+//
+// Writing the document, for components and tools: CreateElement,
+// CreateElementNS, CreateText, Insert, Move, Remove, SetAttribute,
+// RemoveAttribute, SetText, SetClass, SetStyle, RemoveStyle, SetProperty,
+// AddStyleSheet, Focus, ScrollIntoView, ScrollTo, ScrollBy and AddListener.
+//
+// Running the application: Mount, MountAt, Unmount, Batch, Commit,
+// AfterCommit, SetTimeout, SetInterval, SetScheduler, SetQueries, Err and
+// Dispatch (called by the sink).
+//
+// Asking the document: Rect, ViewportSize, ScrollMetrics, Tabbable,
+// FocusFirstTabbable, ActiveElement, Contains and IsInert. Each commits first
+// and fails with [ErrNoQueries] when the sink answers no queries.
+//
+// For generated code and tooling only: Report, NoteSource and Source.
 type Context struct {
 	sink    changeset.Sink
 	queries changeset.Queries
@@ -172,8 +189,8 @@ func (c *Context) Err() error {
 }
 
 // Report sends a problem to the error handler and remembers it for
-// [Context.Err] (the first one is kept). Generated code uses it for errors it
-// cannot return to a caller. A nil error is ignored.
+// [Context.Err] (the first one is kept). For generated code, which uses it for
+// errors it cannot return to a caller. A nil error is ignored.
 func (c *Context) Report(err error) { c.report(err) }
 
 func (c *Context) report(err error) {
@@ -368,7 +385,8 @@ func (c *Context) ScrollBy(n NodeID, dx, dy float64, b Behavior) {
 	c.record(changeset.Change{Kind: changeset.ScrollBy, Node: n, Name: fmtPx(&dx), Value: fmtPx(&dy), Other: NodeID(b)})
 }
 
-// NoteSource records where a node was written in its template.
+// NoteSource records where a node was written in its template. For generated
+// code (in programs built with the oneui_reload tag) and tooling.
 func (c *Context) NoteSource(n NodeID, loc SourceLocation) {
 	if c.sources == nil {
 		c.sources = map[NodeID]SourceLocation{}
@@ -376,7 +394,8 @@ func (c *Context) NoteSource(n NodeID, loc SourceLocation) {
 	c.sources[n] = loc
 }
 
-// Source returns the location recorded for a node, if any.
+// Source returns the location recorded with [Context.NoteSource] for a node,
+// if any. For tooling.
 func (c *Context) Source(n NodeID) (SourceLocation, bool) {
 	l, ok := c.sources[n]
 	return l, ok
