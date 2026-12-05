@@ -1,0 +1,15 @@
+package templapp
+
+import (
+	"strconv"
+
+	"recursiveai.org/go/oneuibench"
+)
+
+templ List(rows []bench.Row) {
+	<ul class="list">
+		for _, r := range rows {
+			<li class={ "row", templ.KV("done", r.Done) }><span class="id">{ strconv.Itoa(r.ID) }</span><a href={ templ.SafeURL("#/" + strconv.Itoa(r.ID)) }>{ r.Label }</a></li>
+		}
+	</ul>
+}
