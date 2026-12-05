@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>oneui in the browser</title>
+<style>body { font: 16px system-ui; margin: 2rem; } x-counter { display: block; margin: 1rem 0; }</style>
+<h1>oneui counters</h1>
+<x-counter start="3"></x-counter>
+<x-counter></x-counter>
+<script src="wasm_exec.js"></script>
+<script>
+  // wasm_exec.js is the loader that ships with the Go release that built main.wasm (build.sh copies it).
+  const go = new Go();
+  WebAssembly.instantiateStreaming(fetch("main.wasm"), go.importObject).then((r) => go.run(r.instance));
+</script>
