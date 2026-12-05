@@ -299,3 +299,8 @@ func cssName(name string) string {
 func parseEnumErr(typ, s string, names []string) error {
 	return argErr("%s %q; want one of %s", typ, s, strings.Join(names, ", "))
 }
+
+// ParseLengthUnit parses a unit name ("Auto", "Px", "Percent", "Ui"), ignoring case.
+func ParseLengthUnit(s string) (LengthUnit, error) {
+	return parseEnum[LengthUnit]("LengthUnit", lengthUnitNames, s)
+}
