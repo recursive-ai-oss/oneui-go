@@ -183,6 +183,9 @@ func (e *Element) ChildAt(i int) *Element {
 	return e.children[i]
 }
 
+// Tree returns the tree the element belongs to, nil while it is detached.
+func (e *Element) Tree() *Tree { return e.tree }
+
 // Err returns the first error recorded by a chaining setter.
 func (e *Element) Err() error { return e.err }
 
