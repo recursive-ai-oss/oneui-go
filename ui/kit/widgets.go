@@ -527,6 +527,14 @@ func Tabs(pages []TabPage, get func() int, set func(int), id string) *ui.Element
 		for i := range tabs {
 			tabs[i].SetClass("selected", i == sel)
 			tabs[i].Focusable(i == sel)
+		}
+		// Focus inside a page that is being hidden moves to the selected tab,
+		// so the Ctrl+PageUp/PageDown keys keep a target.
+		t := root.Tree()
+		for i := range panels {
+			if i != sel && panels[i].IsVisible() && t != nil && t.Focused() != nil && panels[i].Contains(t.Focused()) && sel >= 0 && sel < len(tabs) {
+				t.Focus(tabs[sel])
+			}
 			panels[i].SetVisible(i == sel)
 		}
 	})

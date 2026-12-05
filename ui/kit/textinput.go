@@ -61,7 +61,6 @@ type TextInput struct {
 	preedit       string
 	scroll        float64
 	dragging      bool
-	lastW         float64
 	lastTextStyle ui.TextStyle
 	haveTextStyle bool
 }

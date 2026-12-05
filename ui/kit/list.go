@@ -3,6 +3,7 @@ package kit
 import (
 	"fmt"
 	"slices"
+	"strconv"
 
 	"recursiveai.org/go/oneui/ui"
 )
@@ -45,6 +46,7 @@ type List[T comparable] struct {
 	selItem  T
 	first    int
 	rowIDPfx string
+	src      *T // first element of the slice last read
 }
 
 // NewList builds a [List].
@@ -70,6 +72,12 @@ func NewList[T comparable](o ListOptions[T]) *List[T] {
 	_ = l.el.Add(l.content)
 	l.el.OnUpdate(func(*ui.Element) { l.refresh() })
 	l.el.On(ui.KeyDown, l.key)
+	// Focus with nothing selected selects the first item, so the keys have a place to start.
+	l.el.OnFocus(func() {
+		if l.sel < 0 && l.Count() > 0 {
+			_ = l.Select(0)
+		}
+	})
 	l.refresh()
 	return l
 }
@@ -88,7 +96,7 @@ func VirtualList[T comparable](items func() []T, build func() *ui.Element, bind 
 func (l *List[T]) Element() *ui.Element { return l.el }
 
 // Count returns the number of items.
-func (l *List[T]) Count() int { l.loadItems(); return len(l.items) }
+func (l *List[T]) Count() int { l.loadItems(false); return len(l.items) }
 
 // RealizedRowCount returns how many rows currently exist as elements.
 func (l *List[T]) RealizedRowCount() int { return len(l.rows) }
@@ -107,8 +115,20 @@ func (l *List[T]) SelectedItem() (item T, ok bool) {
 	return l.selItem, true
 }
 
-func (l *List[T]) loadItems() {
+// loadItems reads the items. A slice that is the one already read (same
+// first element, same length) is not compared again, so a very long list
+// costs nothing per frame; [List.Invalidate] forces the comparison for items
+// changed in place.
+func (l *List[T]) loadItems(force bool) {
 	items := l.o.Items()
+	if !force && len(items) == len(l.items) && len(items) > 0 && l.src == &items[0] {
+		return
+	}
+	if len(items) > 0 {
+		l.src = &items[0]
+	} else {
+		l.src = nil
+	}
 	if !slices.Equal(items, l.items) {
 		l.items = slices.Clone(items)
 		l.reselect()
@@ -132,7 +152,7 @@ func (l *List[T]) reselect() {
 
 // Invalidate re-reads the items and rebinds every row in place. Call it when
 // the items changed without the slice changing identity.
-func (l *List[T]) Invalidate() { l.refresh() }
+func (l *List[T]) Invalidate() { l.loadItems(true); l.refresh() }
 
 func (l *List[T]) clientHeight() float64 {
 	h := l.el.AbsoluteBounds().H
@@ -147,7 +167,7 @@ func (l *List[T]) clientHeight() float64 {
 }
 
 func (l *List[T]) refresh() {
-	l.loadItems()
+	l.loadItems(false)
 	h := l.clientHeight()
 	scroll := l.el.Scroll().Y
 	first := int(scroll/l.rowH) - 2
@@ -194,7 +214,7 @@ func (l *List[T]) newRow(i int) *ui.Element {
 
 func (l *List[T]) bindRow(r *ui.Element, i int) {
 	item := l.items[i]
-	r.SetValue(fmt.Sprint(i))
+	r.SetValue(strconv.Itoa(i))
 	r.SetClass("selected", i == l.sel)
 	r.SetClass("odd", i%2 == 1)
 	switch {
@@ -209,7 +229,7 @@ func (l *List[T]) bindRow(r *ui.Element, i int) {
 // into view and calls OnSelect when the selection changed. An index outside
 // [-1, Count) returns [ui.ErrInvalidArgument].
 func (l *List[T]) Select(index int) error {
-	l.loadItems()
+	l.loadItems(false)
 	if index < -1 || index >= len(l.items) {
 		return fmt.Errorf("%w: list index %d out of range [-1,%d)", ui.ErrInvalidArgument, index, len(l.items))
 	}
@@ -253,7 +273,7 @@ func (l *List[T]) key(_ *ui.Element, ev *ui.Event) bool {
 		return false
 	}
 	page := max(1, int(l.clientHeight()/l.rowH))
-	target := l.sel
+	var target int
 	switch ev.Key {
 	case "ArrowDown":
 		target = l.sel + 1
