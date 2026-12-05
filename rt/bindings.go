@@ -11,31 +11,48 @@ import (
 // registers a binding that writes again only when the value differs from the
 // last one written.
 
+type textBind struct {
+	ctx  *oneui.Context
+	n    oneui.NodeID
+	last string
+	f    func() string
+}
+
+func (b *textBind) run() {
+	if v := b.f(); v != b.last {
+		b.last = v
+		b.ctx.SetText(b.n, v)
+	}
+}
+
 // Text creates a text node bound to f.
 func Text(s *Scope, mask uint64, always bool, f func() string) oneui.NodeID {
-	last := f()
-	n := s.Ctx.CreateText(last)
-	ctx := s.Ctx
-	s.add(mask, always, func() {
-		if v := f(); v != last {
-			last = v
-			ctx.SetText(n, v)
-		}
-	})
-	return n
+	b := &textBind{ctx: s.Ctx, f: f, last: f()}
+	b.n = s.Ctx.CreateText(b.last)
+	s.addRunner(mask, always, b)
+	return b.n
+}
+
+type attrBind struct {
+	ctx  *oneui.Context
+	n    oneui.NodeID
+	name string
+	last string
+	f    func() string
+}
+
+func (b *attrBind) run() {
+	if v := b.f(); v != b.last {
+		b.last = v
+		b.ctx.SetAttribute(b.n, b.name, v)
+	}
 }
 
 // Attr binds attribute name of n to f; the attribute is always present.
 func Attr(s *Scope, n oneui.NodeID, name string, mask uint64, always bool, f func() string) {
-	last := f()
-	ctx := s.Ctx
-	ctx.SetAttribute(n, name, last)
-	s.add(mask, always, func() {
-		if v := f(); v != last {
-			last = v
-			ctx.SetAttribute(n, name, v)
-		}
-	})
+	b := &attrBind{ctx: s.Ctx, n: n, name: name, f: f, last: f()}
+	b.ctx.SetAttribute(n, name, b.last)
+	s.addRunner(mask, always, b)
 }
 
 // AttrOpt binds attribute name of n to f; an empty value removes the attribute.
@@ -80,19 +97,28 @@ func BoolAttr(s *Scope, n oneui.NodeID, name string, mask uint64, always bool, f
 	})
 }
 
+type classBind struct {
+	ctx  *oneui.Context
+	n    oneui.NodeID
+	name string
+	last bool
+	f    func() bool
+}
+
+func (b *classBind) run() {
+	if v := b.f(); v != b.last {
+		b.last = v
+		b.ctx.SetClass(b.n, b.name, v)
+	}
+}
+
 // Class binds whether n has class name to f.
 func Class(s *Scope, n oneui.NodeID, name string, mask uint64, always bool, f func() bool) {
-	last := f()
-	ctx := s.Ctx
-	if last {
-		ctx.SetClass(n, name, true)
+	b := &classBind{ctx: s.Ctx, n: n, name: name, f: f, last: f()}
+	if b.last {
+		b.ctx.SetClass(n, name, true)
 	}
-	s.add(mask, always, func() {
-		if v := f(); v != last {
-			last = v
-			ctx.SetClass(n, name, v)
-		}
-	})
+	s.addRunner(mask, always, b)
 }
 
 // Style binds inline style property prop of n to f; an empty value removes it.

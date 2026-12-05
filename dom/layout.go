@@ -50,7 +50,7 @@ func (d *Document) SetScrollMetrics(selector string, m changeset.ScrollMetrics) 
 // set for n, or the resolver's, for an attached element that is not
 // display: none. Anything else has no box.
 func (d *Document) BoundingClientRect(id changeset.NodeID) (changeset.Rect, bool) {
-	n := d.nodes[id]
+	n := d.nodes.get(id)
 	if n == nil || n.tag == "" || !d.attached(n) || d.displayNone(n) {
 		return changeset.Rect{}, false
 	}
@@ -65,7 +65,7 @@ func (d *Document) BoundingClientRect(id changeset.NodeID) (changeset.Rect, bool
 
 // ScrollMetrics implements [changeset.Queries].
 func (d *Document) ScrollMetrics(id changeset.NodeID) (changeset.ScrollMetrics, bool) {
-	n := d.nodes[id]
+	n := d.nodes.get(id)
 	if n == nil || n.metrics == nil || !d.attached(n) {
 		return changeset.ScrollMetrics{}, false
 	}
@@ -74,13 +74,13 @@ func (d *Document) ScrollMetrics(id changeset.NodeID) (changeset.ScrollMetrics, 
 
 // Contains implements [changeset.Queries] (Node.contains, inclusive).
 func (d *Document) Contains(ancestor, id changeset.NodeID) bool {
-	a, n := d.nodes[ancestor], d.nodes[id]
+	a, n := d.nodes.get(ancestor), d.nodes.get(id)
 	return a != nil && n != nil && a.Contains(n)
 }
 
 // IsInert implements [changeset.Queries].
 func (d *Document) IsInert(id changeset.NodeID) bool {
-	n := d.nodes[id]
+	n := d.nodes.get(id)
 	return n != nil && inert(n)
 }
 

@@ -52,6 +52,7 @@ type Base struct {
 	roots     []NodeID
 	timers    []*Timer
 	rt        any
+	htmlSlots any // slot content a parent hands a child it renders to HTML
 	atDispose []func()
 }
 
@@ -104,6 +105,14 @@ func (b *Base) InvalidateAll() {
 	b.dirty = math.MaxUint64
 	b.ctx.invalidate(b)
 }
+
+// SetHTMLSlots stores the slot content a parent passes to a child it is about to render with
+// RenderHTML. It is for generated code and kept apart from [Base.SetRuntime], which a component may
+// use for its own purposes.
+func (b *Base) SetHTMLSlots(v any) { b.htmlSlots = v }
+
+// HTMLSlots returns what [Base.SetHTMLSlots] stored, or nil. It is for generated code.
+func (b *Base) HTMLSlots() any { return b.htmlSlots }
 
 // Adopt records a node the component inserted at its top level, so that
 // unmounting the component removes it. For generated code and hand-written
@@ -443,6 +452,20 @@ func (r *Rows[K, R]) Row(i int) R { return r.rows[i] }
 // Sync makes the rows match keys. A duplicate key returns [ErrDuplicateKey]
 // and changes nothing.
 func (r *Rows[K, R]) Sync(keys []K) error {
+	if len(keys) == len(r.keys) {
+		same := true
+		for i, k := range keys {
+			if k != r.keys[i] {
+				same = false
+				break
+			}
+		}
+		if same {
+			// The keys already held are distinct, so there is nothing to
+			// reconcile.
+			return nil
+		}
+	}
 	newPos := make(map[K]int, len(keys))
 	for i, k := range keys {
 		if _, dup := newPos[k]; dup {

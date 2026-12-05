@@ -19,6 +19,7 @@ package rt
 
 import (
 	"fmt"
+	"reflect"
 
 	"recursiveai.org/go/oneui"
 )
@@ -58,12 +59,27 @@ const RowBit uint64 = 1 << 63
 type bind struct {
 	mask   uint64
 	always bool
-	fn     func()
+	r      runner
 }
+
+// runner is what a binding runs. The typed bindings of this package implement
+// it on one struct that holds their state, so a binding costs one allocation
+// where a closure over several variables costs two.
+type runner interface{ run() }
+
+// funcRun lets a plain function be a runner; a func value fits an interface
+// without allocating.
+type funcRun func()
+
+func (f funcRun) run() { f() }
 
 // extent is anything that can list the top-level nodes it currently owns, in
 // document order: a scope, an if block, an each block.
-type extent interface{ Nodes() []oneui.NodeID }
+type extent interface {
+	Nodes() []oneui.NodeID
+	// first returns the first top-level node without building the list.
+	first() (oneui.NodeID, bool)
+}
 
 type entry struct {
 	node oneui.NodeID
@@ -103,6 +119,11 @@ type Scope struct {
 	slots    Slots
 	loose    []oneui.NodeID // anchors of blocks that are not at the top of the scope
 	dead     bool
+
+	// Room for what a typical nested scope (one row of a list) holds, so that
+	// building it does not grow these slices one append at a time.
+	bindBuf [4]bind
+	entBuf  [1]entry
 }
 
 // NewScope returns the root scope of a component that is being built, stores
@@ -131,10 +152,17 @@ func ScopeOf(c oneui.Component) *Scope {
 
 // Sub returns a nested scope, run and torn down with s.
 func (s *Scope) Sub() *Scope {
-	ns := &Scope{Ctx: s.Ctx, Owner: s.Owner, root: s.root, parent: s, slots: s.slots}
-	ns.stamp = s.root.epoch
-	s.subs = append(s.subs, ns)
+	ns := new(Scope)
+	s.initSub(ns)
 	return ns
+}
+
+// initSub makes ns a nested scope of s. ns may be part of a larger allocation.
+func (s *Scope) initSub(ns *Scope) {
+	*ns = Scope{Ctx: s.Ctx, Owner: s.Owner, root: s.root, parent: s, slots: s.slots, stamp: s.root.epoch}
+	ns.binds = ns.bindBuf[:0]
+	ns.ents = ns.entBuf[:0]
+	s.subs = append(s.subs, ns)
 }
 
 // Run brings the bindings whose mask intersects dirty up to date, then those
@@ -148,8 +176,8 @@ func (s *Scope) Run(dirty uint64) {
 func (s *Scope) run(dirty uint64) {
 	s.stamp = s.root.epoch
 	for i := 0; i < len(s.binds); i++ {
-		if b := s.binds[i]; b.always || b.mask&dirty != 0 {
-			b.fn()
+		if b := &s.binds[i]; b.always || b.mask&dirty != 0 {
+			b.r.run()
 		}
 	}
 	if len(s.subs) == 0 {
@@ -166,7 +194,7 @@ func (s *Scope) run(dirty uint64) {
 // Bind registers fn to run whenever a state bit in mask is dirty, or on every
 // update when always is true, and runs it once now.
 func (s *Scope) Bind(mask uint64, always bool, fn func()) {
-	s.binds = append(s.binds, bind{mask, always, fn})
+	s.binds = append(s.binds, bind{mask, always, funcRun(fn)})
 	fn()
 }
 
@@ -176,7 +204,11 @@ func (s *Scope) Watch(mask uint64, always bool, fn func()) {
 }
 
 func (s *Scope) add(mask uint64, always bool, fn func()) {
-	s.binds = append(s.binds, bind{mask, always, fn})
+	s.binds = append(s.binds, bind{mask, always, funcRun(fn)})
+}
+
+func (s *Scope) addRunner(mask uint64, always bool, r runner) {
+	s.binds = append(s.binds, bind{mask, always, r})
 }
 
 // Place inserts a top-level node of the scope. Nodes that are not at the top
@@ -204,6 +236,20 @@ func (s *Scope) Nodes() []oneui.NodeID {
 		}
 	}
 	return out
+}
+
+// first returns the first top-level node the scope owns, if any. It is Nodes()[0]
+// without the allocation: the each block asks for it once per row on every update.
+func (s *Scope) first() (oneui.NodeID, bool) {
+	for _, e := range s.ents {
+		if e.ext == nil {
+			return e.node, true
+		}
+		if n, ok := e.ext.first(); ok {
+			return n, true
+		}
+	}
+	return 0, false
 }
 
 // Dispose unmounts the child components of the scope, runs its cleanups and
@@ -280,6 +326,13 @@ func (s *Scope) Mount(parent oneui.NodeID, child oneui.Component, before oneui.N
 
 type compExtent struct{ c oneui.Component }
 
+func (e compExtent) first() (oneui.NodeID, bool) {
+	if cs := ScopeOf(e.c); cs != nil {
+		return cs.first()
+	}
+	return 0, false
+}
+
 func (e compExtent) Nodes() []oneui.NodeID {
 	if cs := ScopeOf(e.c); cs != nil {
 		return cs.Nodes()
@@ -321,6 +374,13 @@ func (b *ifBlock) Nodes() []oneui.NodeID {
 		return b.sub.Nodes()
 	}
 	return nil
+}
+
+func (b *ifBlock) first() (oneui.NodeID, bool) {
+	if b.sub != nil {
+		return b.sub.first()
+	}
+	return 0, false
 }
 
 func (b *ifBlock) show(i int) {
@@ -367,13 +427,32 @@ type Row[T any] struct {
 	Scope *Scope
 }
 
+type rowCell[T any] struct {
+	row   Row[T]
+	scope Scope
+}
+
 type eachBlock[K comparable, T any] struct {
+	// plain is true when T is a value type that == can compare without a
+	// panic and without hiding a change made behind a pointer: a row whose
+	// item and index are equal to last time's can skip its row bindings.
+	plain  bool
+	keys   []K // reused between updates
 	s      *Scope
 	parent oneui.NodeID
 	end    oneui.NodeID
 	rows   *oneui.Rows[K, *Row[T]]
 	items  []T
 	build  func(*Scope, *Row[T], oneui.NodeID, oneui.NodeID)
+}
+
+func (e *eachBlock[K, T]) first() (oneui.NodeID, bool) {
+	for i := 0; i < e.rows.Len(); i++ {
+		if n, ok := e.rows.Row(i).Scope.first(); ok {
+			return n, true
+		}
+	}
+	return 0, false
 }
 
 func (e *eachBlock[K, T]) Nodes() []oneui.NodeID {
@@ -393,12 +472,16 @@ func (e *eachBlock[K, T]) Nodes() []oneui.NodeID {
 func Each[K comparable, T any](s *Scope, parent, before oneui.NodeID, top bool, mask uint64, always bool,
 	items func() []T, key func(T, int) K, build func(*Scope, *Row[T], oneui.NodeID, oneui.NodeID)) {
 	end := s.Ctx.CreateText("")
-	e := &eachBlock[K, T]{s: s, parent: parent, end: end, build: build}
+	e := &eachBlock[K, T]{s: s, parent: parent, end: end, build: build, plain: plainValue(reflect.TypeFor[T]())}
 	ctx := s.Ctx
 	e.rows = oneui.NewRows(oneui.RowOps[K, *Row[T]]{
 		Create: func(index int, k K, before oneui.NodeID) *Row[T] {
-			row := &Row[T]{Item: e.items[index], Index: index}
-			row.Scope = s.Sub()
+			// The row and its scope are one allocation.
+			cell := &rowCell[T]{}
+			row := &cell.row
+			row.Item, row.Index = e.items[index], index
+			s.initSub(&cell.scope)
+			row.Scope = &cell.scope
 			build(row.Scope, row, parent, before)
 			if len(row.Scope.Nodes()) == 0 {
 				row.Scope.Place(parent, ctx.CreateText(""), before)
@@ -411,7 +494,10 @@ func Each[K comparable, T any](s *Scope, parent, before oneui.NodeID, top bool, 
 			}
 		},
 		Remove: func(row *Row[T]) { row.Scope.Dispose() },
-		First:  func(row *Row[T]) oneui.NodeID { return row.Scope.Nodes()[0] },
+		First: func(row *Row[T]) oneui.NodeID {
+			n, _ := row.Scope.first()
+			return n
+		},
 	}, end)
 	if top {
 		s.placeExt(e)
@@ -424,10 +510,11 @@ func Each[K comparable, T any](s *Scope, parent, before oneui.NodeID, top bool, 
 }
 
 func (e *eachBlock[K, T]) sync(items []T, key func(T, int) K) {
-	keys := make([]K, len(items))
+	keys := e.keys[:0]
 	for i, it := range items {
-		keys[i] = key(it, i)
+		keys = append(keys, key(it, i))
 	}
+	e.keys = keys
 	e.items = items
 	if err := e.rows.Sync(keys); err != nil {
 		e.s.Ctx.Report(fmt.Errorf("oneui: %w", err))
@@ -436,9 +523,40 @@ func (e *eachBlock[K, T]) sync(items []T, key func(T, int) K) {
 	dirty := e.s.curDirty()
 	for i := 0; i < e.rows.Len(); i++ {
 		row := e.rows.Row(i)
+		// A row whose item and index are unchanged has nothing to re-read from
+		// them, so only its bindings on component state can have work; the
+		// mask test inside run leaves the others alone.
+		if e.plain && row.Index == i && any(row.Item) == any(items[i]) {
+			row.Scope.run(dirty)
+			continue
+		}
 		row.Item, row.Index = items[i], i
 		row.Scope.run(dirty | RowBit)
 	}
+}
+
+// plainValue reports whether values of type t are compared by value: numbers,
+// strings, booleans and arrays and structs of them. Pointers, interfaces,
+// slices and maps are not: an item that holds one can change without the
+// item comparing different.
+func plainValue(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Bool, reflect.String,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128:
+		return true
+	case reflect.Array:
+		return plainValue(t.Elem())
+	case reflect.Struct:
+		for i := range t.NumField() {
+			if !plainValue(t.Field(i).Type) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // curDirty is the mask the innermost running update was started with.

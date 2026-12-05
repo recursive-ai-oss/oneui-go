@@ -31,6 +31,7 @@ func (g *generator) emit(res *Result, comps []*Component) error {
 		src, err := g.emitFile(c, "", func(e *emitter) {
 			e.imports[e.rtPath()+"/rt"] = ""
 			e.setters()
+			e.renderHTML()
 		})
 		if err != nil {
 			return fmt.Errorf("oneui: %s: %w", c.Name, err)
@@ -78,6 +79,7 @@ type emitter struct {
 	imports map[string]string // import path -> alias ("" for none)
 	rows    []rowFrame
 	pkgs    map[string]string // other package import path -> alias
+	pend    strings.Builder   // literal markup waiting to be written by the HTML renderer
 }
 
 func (e *emitter) w(format string, args ...any) { fmt.Fprintf(&e.b, format, args...) }

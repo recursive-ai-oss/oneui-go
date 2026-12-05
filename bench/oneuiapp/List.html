@@ -1,0 +1,5 @@
+<ul class="list">
+  <template each="{Rows}" item="r" key="{r.ID}">
+    <li class="row" class:done="{r.Done}"><span class="id">{r.ID}</span><a href="#/{r.ID}">{r.Label}</a></li>
+  </template>
+</ul>

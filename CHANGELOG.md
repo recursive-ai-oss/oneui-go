@@ -4,6 +4,14 @@
 
 The API as it stands for 1.0.
 
+### HTML rendering
+
+- `oneui generate` writes a `RenderHTML(w io.Writer) error` method on every component with a template, and `oneui.RenderHTML(w, c)` calls it for any `oneui.Component` (`oneui.HTMLRenderer` is the interface, `oneui.ErrNotRenderable` the error, tested with `errors.Is`). It writes the markup for the component's current state without nodes or change sets, for first paint and server-side rendering. The output is the reference document's serialisation after a mount, with a two-way binding's DOM property written as the HTML attribute with the same meaning (`value`, `checked`; a textarea's value as content), and U+00A0 written as the character. `oneui.HTMLRenderer` documents what it contains and when to mount instead.
+
+### Performance
+
+- Mounting a list roughly halves its allocations and time, and updating one row of a long keyed list no longer visits the others: a row whose item (a value type) and index are unchanged skips its row bindings, and a list whose keys did not change skips the reconcile. Rows and bindings take one allocation each, the context swaps its two change buffers instead of copying, and the reference document keeps nodes in a dense table. No API or protocol change.
+
 ### Packages
 
 - `oneui`: the component runtime. `Component` is sealed on purpose: embed `Base` and implement `Build` and `Update`.
