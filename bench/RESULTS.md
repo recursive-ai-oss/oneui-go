@@ -233,3 +233,28 @@ Allocations per operation, `old` to `new`: render 27.6k to 14.8k change-set only
 - **Update every row:** 263 µs to 158 µs, 5 times faster than templ.
 - **Render, component work (`oneui-changeset-warm`, a long-lived context):** 1.09 ms to 0.73 ms, 1.1 times templ in the same run. Cold (new context each time) 2.15 ms to 0.86 ms, 1.3 times templ.
 - **Render to HTML through the reference document:** 5.3 ms to 3.5 ms, still 5.4 times templ.
+
+## Render to HTML (indicative)
+
+`oneui generate` now also writes `RenderHTML`, a string renderer that creates no nodes and no change set; a differential test holds it byte-identical to the reference document after a mount. Same 4-core lease type as above (jobs on a low-priority node, six counts, indicative, not publishable). Correctness check (`TestOutputsAgree`, which now also compares `RenderHTML` with the mounted document) passed first.
+
+| Row (1,000 rows) | oneui | templ | go-app |
+|---|---|---|---|
+| Render to HTML | `oneui-html` 29 µs, 11 allocs | 512 µs, 13.1k allocs | `goapp-html` 1.39 ms, 25.6k allocs |
+| Server-side re-render, one row changed | `oneui-html-rerender` 30 µs | 1.09 ms | 1.76 ms (render function only) |
+| Server-side re-render, every row changed | 33 µs | 626 µs | 2.02 ms |
+| Live update, one row (change set) | 16 µs, 17 B to the client | no live update | wasm only |
+| Live update, every row (change set) | 135 µs, 18.7 KB | no live update | wasm only |
+| Mount to change set, cold | `oneui-changeset` 904 µs | not a job templ does | `goapp-tree` 944 µs |
+| Mount to change set, warm context | 655 µs | | |
+
+The three libraries write the same 77.5 KB of markup (go-app 93 KB: it writes more attributes). `oneui-html` is 17 times faster than templ and 47 times faster than go-app's HTML. Mounting is the work templ does not do; it is level with go-app's tree build.
+
+## Fuzz
+
+Targets run with `bench/fuzz.sh` on 4-core heavy leases, 4 workers per target. 0 crashers in any. `FuzzRenderHTML` is a differential target: random text, class and style inputs through `RenderHTML` against a mount.
+
+| Job | Targets | Time each |
+|---|---|---|
+| `j_94m8jfg2ng` | FuzzParse, FuzzParseCSS, FuzzDecodeBinary, FuzzDecodeJSON | 90 s |
+| `j_k1b86kb7qf` | FuzzCompile, FuzzApply, FuzzDecodeEvent, FuzzStyleSheetRule, FuzzParseLength, FuzzParseEasing, FuzzHex, FuzzGraphemeBreaks, FuzzRenderHTML | 48 s |
