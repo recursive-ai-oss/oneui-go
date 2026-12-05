@@ -251,14 +251,3 @@ func (n *Node) indexInParent() int {
 	}
 	return -1
 }
-
-// elementChildren returns the element children, for structural selectors.
-func (n *Node) elementChildren() []*Node {
-	out := make([]*Node, 0, len(n.children))
-	for _, c := range n.children {
-		if c.tag != "" {
-			out = append(out, c)
-		}
-	}
-	return out
-}

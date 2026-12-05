@@ -191,7 +191,7 @@ func (p *parent) Build(par, before oneui.Node) {
 func (p *parent) Update(uint64) {}
 func (p *parent) OnDisposed()   { *p.log = append(*p.log, "parent") }
 
-func TestChildComponentsAreDisposedBeforeTheirParent(t *testing.T) {
+func TestChildComponentsAreDisposedWithTheirParent(t *testing.T) {
 	d, ctx := newDoc(t)
 	var log []string
 	p := &parent{log: &log}
@@ -784,5 +784,41 @@ func TestStreamsReproduceTheDocumentThroughBothEncodings(t *testing.T) {
 		if copyDoc.HTML() != d.HTML() {
 			t.Fatalf("%s: replayed document differs\n%s\n%s", name, copyDoc.HTML(), d.HTML())
 		}
+	}
+}
+
+type hooks struct {
+	oneui.Base
+	log *[]string
+}
+
+func (h *hooks) Build(par, before oneui.Node) {
+	h.SetAux(42)
+	h.AtDispose(func() { *h.log = append(*h.log, "atdispose") })
+	h.AtDispose(func() { *h.log = append(*h.log, "second") })
+}
+func (h *hooks) Update(uint64) {}
+func (h *hooks) OnDisposed()   { *h.log = append(*h.log, "disposed") }
+
+func TestAuxAtDisposeReportAndAliases(t *testing.T) {
+	_, ctx := newDoc(t)
+	var log []string
+	h := &hooks{log: &log}
+	_ = ctx.Mount(h)
+	if h.Aux() != 42 {
+		t.Fatal("aux")
+	}
+	_ = ctx.Unmount(h)
+	if strings.Join(log, ",") != "atdispose,second,disposed" {
+		t.Fatalf("log %v", log)
+	}
+	ctx.Report(errors.New("boom"))
+	if err := ctx.Err(); err == nil || err.Error() != "boom" {
+		t.Fatal(err)
+	}
+	var m oneui.MouseEvent = oneui.Event{DeltaY: 3}
+	var k oneui.KeyboardEvent = m
+	if k.DeltaY != 3 {
+		t.Fatal("alias")
 	}
 }

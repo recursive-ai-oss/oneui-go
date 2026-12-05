@@ -74,27 +74,42 @@ type Component interface {
 type Mounter interface{ OnMounted() }
 
 // Disposer is implemented by components that want a callback when they are
-// unmounted, after their timers stopped and their children were disposed.
+// unmounted, after their timers stopped. A parent's OnDisposed runs before its
+// children's.
 type Disposer interface{ OnDisposed() }
 
 // Base is embedded in every component. The zero value is ready; a component
 // must not be copied after it is mounted.
 type Base struct {
-	ctx      *Context
-	self     Component
-	owner    Component
-	dirty    uint64
-	queued   bool
-	mounted  bool
-	children []Component
-	roots    []Node
-	timers   []*Timer
+	ctx       *Context
+	self      Component
+	owner     Component
+	dirty     uint64
+	queued    bool
+	mounted   bool
+	children  []Component
+	roots     []Node
+	timers    []*Timer
+	aux       any
+	atDispose []func()
 }
 
 // base seals [Component]: only types that embed Base implement it.
 //
 //lint:ignore U1000 called through the Component interface
 func (b *Base) base() *Base { return b }
+
+// Aux returns the value stored with [Base.SetAux]: a slot for generated code
+// to hang per-component data on (hot-reload tables, scope ids). Nil by default.
+func (b *Base) Aux() any { return b.aux }
+
+// SetAux stores a value for [Base.Aux].
+func (b *Base) SetAux(v any) { b.aux = v }
+
+// AtDispose registers fn to run when the component is unmounted, in
+// registration order, before its OnDisposed and before its children are
+// disposed.
+func (b *Base) AtDispose(fn func()) { b.atDispose = append(b.atDispose, fn) }
 
 // Context returns the context the component is mounted in, or nil before it
 // is mounted.
@@ -224,8 +239,9 @@ func (c *Context) mount(owner, comp Component, parent, before Node) error {
 	return nil
 }
 
-// Unmount unmounts a component: its children are disposed first, its timers
-// stop, OnDisposed runs, and the nodes it adopted are removed. Unmounting a
+// Unmount unmounts a component: its timers stop, OnDisposed runs (parents
+// before children), its children are disposed and the nodes it adopted are
+// removed. Unmounting a
 // component that is not mounted does nothing.
 func (c *Context) Unmount(comp Component) error {
 	if comp == nil {
@@ -243,12 +259,6 @@ func (c *Context) Unmount(comp Component) error {
 }
 
 func (c *Context) dispose(b *Base, removeNodes bool) {
-	for len(b.children) > 0 {
-		last := len(b.children) - 1
-		ch := b.children[last]
-		b.children = b.children[:last]
-		c.dispose(ch.base(), false) // the parent's nodes contain the child's
-	}
 	for _, t := range b.timers {
 		t.Stop()
 	}
@@ -256,8 +266,19 @@ func (c *Context) dispose(b *Base, removeNodes bool) {
 	wasMounted := b.mounted
 	b.mounted = false
 	b.dirty = 0
+	// Parents are disposed before their children.
+	fns := b.atDispose
+	b.atDispose = nil
+	for _, fn := range fns {
+		fn()
+	}
 	if d, ok := b.self.(Disposer); ok && wasMounted {
 		d.OnDisposed()
+	}
+	for len(b.children) > 0 {
+		ch := b.children[0]
+		b.children = b.children[1:]
+		c.dispose(ch.base(), false) // the parent's nodes contain the child's
 	}
 	if removeNodes {
 		for _, n := range b.roots {

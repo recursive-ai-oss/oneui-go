@@ -19,6 +19,22 @@ const Root = changeset.Root
 // Event is a DOM event reported by the sink. It is [changeset.Event].
 type Event = changeset.Event
 
+// The payload names templates use for handler parameters. Every payload is the
+// one [Event] struct; the aliases only let generated code spell the type a
+// handler declares.
+type (
+	// MouseEvent is an [Event] of a mouse type; see [changeset.Event] for its fields.
+	MouseEvent = Event
+	// KeyboardEvent is an [Event] of keydown or keyup.
+	KeyboardEvent = Event
+	// InputEvent is an [Event] of input or change.
+	InputEvent = Event
+	// FocusEvent is an [Event] of focus, blur, focusin or focusout.
+	FocusEvent = Event
+	// DomEvent is any other [Event].
+	DomEvent = Event
+)
+
 // Handler handles an event. It runs on the context's goroutine inside a batch,
 // so the state changes it makes become one change set.
 type Handler func(*Event)
@@ -127,6 +143,7 @@ type Context struct {
 	nextL     uint64
 	sources   map[Node]SourceLocation
 	noQueries bool
+	sheets    map[string]struct{}
 }
 
 type inboxEvent struct {
@@ -156,6 +173,11 @@ func (c *Context) Err() error {
 	c.err = nil
 	return e
 }
+
+// Report sends a problem to the diagnostics function and remembers it for
+// [Context.Err] (the first one is kept). Generated code uses it for errors it
+// cannot return to a caller. A nil error is ignored.
+func (c *Context) Report(err error) { c.report(err) }
 
 func (c *Context) report(err error) {
 	if err == nil {
@@ -289,9 +311,16 @@ func (c *Context) SetProperty(n Node, name, value string) {
 	c.record(changeset.Change{Kind: changeset.SetProperty, Node: n, Name: name, Value: value})
 }
 
-// AddStyleSheet adds a style sheet to the document once per key; css is the
-// text for the whole document.
+// AddStyleSheet adds a style sheet to the document once per key (a second call
+// with the same key does nothing); css is the text for the whole document.
 func (c *Context) AddStyleSheet(key, css string) {
+	if _, dup := c.sheets[key]; dup {
+		return
+	}
+	if c.sheets == nil {
+		c.sheets = map[string]struct{}{}
+	}
+	c.sheets[key] = struct{}{}
 	c.record(changeset.Change{Kind: changeset.AddStyleSheet, Name: key, Value: css})
 }
 

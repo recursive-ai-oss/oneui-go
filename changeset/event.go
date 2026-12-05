@@ -16,7 +16,8 @@ const (
 // and may call [Event.StopPropagation] and [Event.PreventDefault].
 //
 // The payload by type: mouse events (click, mousedown, mouseup, mousemove,
-// dblclick, contextmenu) use ClientX, ClientY, Button, Buttons; keyboard
+// dblclick, contextmenu) use ClientX, ClientY, Button, Buttons, and wheel
+// events DeltaX and DeltaY; keyboard
 // events (keydown, keyup) use Key, Code, Repeat; input and change use Value
 // and Checked; focus, blur, focusin and focusout use RelatedTarget. Modifiers
 // applies to mouse and keyboard events.
@@ -29,8 +30,10 @@ type Event struct {
 	ClientY       float64
 	Button        int
 	Buttons       int
-	Key           string // KeyboardEvent.key, e.g. "Enter", " ", "a"
-	Code          string // KeyboardEvent.code
+	DeltaX        float64 // wheel events: horizontal scroll delta, CSS px
+	DeltaY        float64 // wheel events: vertical scroll delta, CSS px
+	Key           string  // KeyboardEvent.key, e.g. "Enter", " ", "a"
+	Code          string  // KeyboardEvent.code
 	Repeat        bool
 	Modifiers     Modifiers
 	Value         string // the control's value after an input or change
