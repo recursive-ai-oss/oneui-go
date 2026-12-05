@@ -41,7 +41,7 @@ func main() {
 
 ```sh
 go mod init example.com/hello
-go get recursiveai.org/go/oneui@v1.0.0
+go get recursiveai.org/go/oneui@latest
 go generate ./...
 go run .
 # <button>Clicked 1 times</button>
@@ -81,6 +81,12 @@ func main() {
 ```
 
 `examples/browser` builds and runs it (`./build.sh`, then serve the folder). The browser package's tests (`browser/host_js_test.go`) run in a real page: build the test binary with `GOOS=js GOARCH=wasm go test -c ./browser` and host it, with Go's `wasm_exec.js`, in a headless browser.
+
+## Correctness
+
+- **Conformance:** oneui passes a language-neutral conformance suite shared with the C# implementation, with no deviations: template compilation and diagnostics (533 cases), change-set streams (226), document and accessibility queries (199), hot reload (43) and the retained UI tree (644).
+- **Fuzzing:** 13 fuzz targets cover the template parser and compiler, CSS parsing (style sheets, lengths, colours, easing), the change-set decoders and applying change sets, event decoding, HTML rendering and the grapheme breaker.
+- **Pure Go:** no cgo, no `unsafe`, no `os/exec` or `net/http` in the library, and `go.mod` requires nothing.
 
 ## Speed
 
