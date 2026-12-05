@@ -15,13 +15,13 @@ type Use int
 
 // The things an identifier can resolve to.
 const (
-	UseField  Use = iota // a field of the component
-	UseRow               // an `each` item or index variable
-	UseMethod            // a method of the component
-	UseConst             // a package-level constant
-	UseEvent             // the event variable e in a handler statement
-	UseLocal             // a name declared inside a callback
-	UseComputed          // a method with no parameters and one result, read like a field
+	UseField    Use = iota // a field of the component
+	UseRow                 // an `each` item or index variable
+	UseMethod              // a method of the component
+	UseConst               // a package-level constant
+	UseEvent               // the event variable e in a handler statement
+	UseLocal               // a name declared inside a callback
+	UseComputed            // a method with no parameters and one result, read like a field
 )
 
 // Expr is one parsed and typed {expression}.
