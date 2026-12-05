@@ -22,8 +22,6 @@ import (
 	"fmt"
 	"io/fs"
 	"reflect"
-	"sort"
-	"strings"
 	"sync"
 
 	"recursiveai.org/go/oneui"
@@ -202,15 +200,6 @@ func defOf(c oneui.Component, name string) (*compDef, error) {
 	return d, nil
 }
 
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 func typeName(c oneui.Component) string {
 	t := reflect.TypeOf(c)
 	for t.Kind() == reflect.Pointer {
@@ -218,5 +207,3 @@ func typeName(c oneui.Component) string {
 	}
 	return t.Name()
 }
-
-func trimHTML(f string) string { return strings.TrimSuffix(f, ".html") }

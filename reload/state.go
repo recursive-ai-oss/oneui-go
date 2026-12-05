@@ -56,7 +56,7 @@ func SetState(c oneui.Component, name string, value any) (ok bool) {
 }
 
 // ContextState reads a state value by a path from a root component: the root's type name, then
-// the type names of children (Child for the first, Child[2] for the second, counting from 1), and
+// the type names of children (Child or Child[0] for the first, Child[1] for the second), and
 // last the state name, for example "App/Child[2]/Title". It reports false when nothing is there.
 func ContextState(root oneui.Component, path string) (any, bool) {
 	segs := strings.Split(path, "/")
@@ -65,10 +65,10 @@ func ContextState(root oneui.Component, path string) (any, bool) {
 	}
 	cur := root
 	for _, seg := range segs[1 : len(segs)-1] {
-		name, idx := seg, 1
+		name, idx := seg, 0
 		if i := strings.IndexByte(seg, '['); i > 0 && strings.HasSuffix(seg, "]") {
 			n, err := strconv.Atoi(seg[i+1 : len(seg)-1])
-			if err != nil || n < 1 {
+			if err != nil || n < 0 {
 				return nil, false
 			}
 			name, idx = seg[:i], n
@@ -78,10 +78,11 @@ func ContextState(root oneui.Component, path string) (any, bool) {
 			count := 0
 			for _, ch := range s.Components() {
 				if typeName(ch) == name {
-					if count++; count == idx {
+					if count == idx {
 						next = ch
 						break
 					}
+					count++
 				}
 			}
 		}

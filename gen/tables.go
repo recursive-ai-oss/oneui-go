@@ -140,6 +140,3 @@ var eventPayload = func() map[string]string {
 	}
 	return m
 }()
-
-// payloadTypes are the event payload type names a handler may take.
-var payloadTypes = words("MouseEvent KeyboardEvent InputEvent FocusEvent DomEvent")

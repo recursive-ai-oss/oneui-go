@@ -16,12 +16,11 @@ var voidElements = map[string]bool{
 func IsVoid(tag string) bool { return voidElements[tag] }
 
 type parser struct {
-	src    string
-	lines  []int // byte offset of the start of every line
-	pos    int
-	err    *Error
-	depth  int
-	noText bool
+	src   string
+	lines []int // byte offset of the start of every line
+	pos   int
+	err   *Error
+	depth int
 }
 
 // Parse parses a template. It returns either a tree or the first syntax

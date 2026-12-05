@@ -147,14 +147,6 @@ func (k *checker) element(el *template.Element) Item {
 	return e
 }
 
-var svgNames = func() map[string]bool {
-	m := map[string]bool{}
-	for n := range svgElements {
-		m[n] = true
-	}
-	return m
-}()
-
 func (k *checker) svgElement(el *template.Element) Item {
 	own, ok := svgElements[el.Tag]
 	if !ok {
