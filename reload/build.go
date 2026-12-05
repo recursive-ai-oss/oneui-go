@@ -1,0 +1,538 @@
+package reload
+
+import (
+	"reflect"
+	"strconv"
+
+	"recursiveai.org/go/oneui"
+	"recursiveai.org/go/oneui/gen"
+	"recursiveai.org/go/oneui/rt"
+)
+
+const svgNS = "http://www.w3.org/2000/svg"
+
+// instance is one mounted component built from a reloadable template.
+type instance struct {
+	def    *compDef
+	c      oneui.Component
+	rv     reflect.Value // *Struct
+	base   *oneui.Base
+	ctx    *oneui.Context
+	slots  rt.Slots
+	scope  *rt.Scope
+	parent oneui.Node
+	before oneui.Node
+	skel   []*sk
+}
+
+// sk records a node the interpreter made for a static part of the template, so that a reload can
+// carry unchanged elements over.
+type sk struct {
+	node oneui.Node
+	idx  int // position of the item in its block
+	el   *gen.Elem
+	text bool
+	kids []*sk
+}
+
+// reuse is the plan for carrying an old element into the rebuilt tree.
+type reuse struct {
+	old  *sk
+	kids map[int]*reuse
+}
+
+// Build creates the nodes of component c from the template of the component called name. Generated
+// code calls it from Build in programs built with the oneui_reload tag.
+func Build(c oneui.Component, name string, parent, before oneui.Node) {
+	rv := reflect.ValueOf(c)
+	base, _ := rv.Elem().FieldByName("Base").Addr().Interface().(*oneui.Base)
+	in := &instance{c: c, rv: rv, base: base, ctx: base.Context(), parent: parent, before: before}
+	d, err := defOf(c, name)
+	if err != nil {
+		in.ctx.Report(err)
+		return
+	}
+	in.def = d
+	in.slots, _ = base.Aux().(rt.Slots)
+	d.live = append(d.live, in)
+	base.AtDispose(func() {
+		for i, x := range d.live {
+			if x == in {
+				d.live = append(d.live[:i], d.live[i+1:]...)
+				break
+			}
+		}
+	})
+	in.guard(func() { in.build(nil) })
+}
+
+// Update brings the nodes of c bound to the state in dirty up to date.
+func Update(c oneui.Component, dirty uint64) {
+	if s := rt.ScopeOf(c); s != nil {
+		s.Run(dirty)
+	}
+}
+
+func (in *instance) build(plan map[int]*reuse) {
+	d := in.def
+	if in.slots != nil {
+		in.base.SetAux(in.slots)
+	}
+	s := rt.NewScope(in.ctx, in.base)
+	in.scope = s
+	if id, css := d.comp.Scope(); css != "" {
+		in.ctx.AddStyleSheet("oneui-"+id, css)
+	}
+	e := &env{in: in}
+	in.skel = in.block(d.ir, s, e, in.parent, in.before, true, plan)
+}
+
+// rebuild shows the component's current template in place of what it built before.
+func (in *instance) rebuild() {
+	in.guard(func() {
+		plan := planReuse(in.def.ir, in.skel)
+		top := map[oneui.Node]bool{}
+		for _, r := range plan {
+			top[r.old.node] = true
+		}
+		// A reference must not keep pointing at a node the new template drops.
+		for _, k := range allEls(in.skel) {
+			if k.el != nil && k.el.Ref != nil {
+				if r, ok := in.rv.Elem().FieldByName(k.el.Ref.Name).Addr().Interface().(*oneui.Ref); ok {
+					r.Unbind()
+				}
+			}
+		}
+		in.scope.DisposeKeeping(func(n oneui.Node) bool { return top[n] })
+		for _, r := range plan {
+			in.prepare(r)
+		}
+		in.build(plan)
+	})
+}
+
+func allEls(ks []*sk) []*sk {
+	var out []*sk
+	for _, k := range ks {
+		out = append(out, k)
+		out = append(out, allEls(k.kids)...)
+	}
+	return out
+}
+
+// planReuse pairs elements of the new template with elements of the old build that sit at the same
+// place and have the same tag, all the way down static chains of elements.
+func planReuse(b gen.Block, old []*sk) map[int]*reuse {
+	plan := map[int]*reuse{}
+	for i, it := range b {
+		el, ok := it.(*gen.Elem)
+		if !ok {
+			continue
+		}
+		for _, k := range old {
+			if k.idx == i && k.el != nil && k.el.Tag == el.Tag && k.el.SVG == el.SVG {
+				plan[i] = &reuse{old: k, kids: planReuse(el.Children, k.kids)}
+				break
+			}
+		}
+	}
+	return plan
+}
+
+// prepare strips an element that is being carried over to a bare node: its old attributes, class
+// toggles and style properties go, and so does every old child that is not carried over too. What
+// the user did to the node (typed text, focus, scroll position) is not touched.
+func (in *instance) prepare(r *reuse) {
+	ctx, n, el := in.ctx, r.old.node, r.old.el
+	for _, a := range el.Attrs {
+		if a.Name == "style" && a.Parts == nil {
+			for _, d := range gen.ParseStaticStyle(a.Static) {
+				ctx.RemoveStyle(n, d[0])
+			}
+			continue
+		}
+		ctx.RemoveAttribute(n, a.Name)
+	}
+	for _, c := range el.Classes {
+		ctx.SetClass(n, c.Name, false)
+	}
+	for _, s := range el.Styles {
+		ctx.RemoveStyle(n, s.Prop)
+	}
+	carried := map[*sk]bool{}
+	for _, k := range r.kids {
+		carried[k.old] = true
+		in.prepare(k)
+	}
+	for _, k := range r.old.kids {
+		if !carried[k] {
+			ctx.Remove(k.node)
+		}
+	}
+}
+
+// ---- building items ------------------------------------------------------------------------
+
+func maskOf(xs ...*gen.Expr) (uint64, bool) {
+	var deps uint64
+	rows, always := false, false
+	for _, x := range xs {
+		if x == nil {
+			continue
+		}
+		deps |= x.Deps
+		rows = rows || len(x.Rows) > 0
+		always = always || x.Other
+	}
+	if rows {
+		deps |= rt.RowBit
+	}
+	return deps, always
+}
+
+func partsMask(ps []gen.IPart) (uint64, bool) {
+	var xs []*gen.Expr
+	for _, p := range ps {
+		xs = append(xs, p.Expr)
+	}
+	return maskOf(xs...)
+}
+
+func (e *env) parts(ps []gen.IPart) string {
+	var out string
+	for _, p := range ps {
+		if p.Expr != nil {
+			out += e.str(p.Expr)
+		} else {
+			out += p.Lit
+		}
+	}
+	return out
+}
+
+// block builds items into parent before the sibling before. top says they are at the top of s.
+// plan carries elements over from an earlier build.
+func (in *instance) block(items gen.Block, s *rt.Scope, e *env, parent, before oneui.Node, top bool, plan map[int]*reuse) []*sk {
+	ctx := in.ctx
+	var made []*sk
+	// An item goes before the next carried-over element, which is already in the document, or else
+	// before the block's own end.
+	beforeOf := func(i int) oneui.Node {
+		for j := i + 1; j < len(items); j++ {
+			if r, ok := plan[j]; ok {
+				return r.old.node
+			}
+		}
+		return before
+	}
+	place := func(n, b oneui.Node) {
+		if top {
+			s.Place(parent, n, b)
+		} else {
+			ctx.Insert(parent, n, b)
+		}
+	}
+	lastOld := -1
+	for i, it := range items {
+		b := beforeOf(i)
+		switch it := it.(type) {
+		case gen.StaticText:
+			n := ctx.CreateText(it.Text)
+			place(n, b)
+			made = append(made, &sk{node: n, idx: i, text: true})
+		case *gen.BoundText:
+			mask, always := partsMask(it.Parts)
+			n := rt.Text(s, mask, always, func() string { return e.parts(it.Parts) })
+			place(n, b)
+			made = append(made, &sk{node: n, idx: i, text: true})
+		case *gen.Elem:
+			r := plan[i]
+			var n oneui.Node
+			if r != nil {
+				n = r.old.node
+				// A carried-over element that moved relative to the others is moved in the document.
+				if pos := indexOfOld(r.old); pos < lastOld {
+					ctx.Move(parent, n, b)
+				} else {
+					lastOld = pos
+				}
+				if top {
+					s.Keep(n)
+				}
+			} else {
+				if it.SVG {
+					n = ctx.CreateElementNS(svgNS, it.Tag)
+				} else {
+					n = ctx.CreateElement(it.Tag)
+				}
+			}
+			var kr map[int]*reuse
+			if r != nil {
+				kr = r.kids
+			}
+			k := &sk{node: n, idx: i, el: it}
+			k.kids = in.elem(it, n, s, e, kr)
+			if r == nil {
+				place(n, b)
+			}
+			made = append(made, k)
+		case *gen.If:
+			in.ifBlock(it, s, e, parent, b, top)
+		case *gen.Each:
+			in.eachBlock(it, s, e, parent, b, top)
+		case *gen.Child:
+			in.child(it, s, e, parent, b, top)
+		case *gen.Slot:
+			fb := it.Fallback
+			s.Slot(it.Name, parent, b, top, func() { in.block(fb, s, e, parent, b, top, nil) })
+		}
+	}
+	return made
+}
+
+// oldPos remembers the order of carried-over nodes: the index among the old siblings.
+func indexOfOld(k *sk) int { return k.idx }
+
+// elem fills in an element's attributes, bindings and children, and returns its child records.
+func (in *instance) elem(el *gen.Elem, n oneui.Node, s *rt.Scope, e *env, kr map[int]*reuse) []*sk {
+	ctx := in.ctx
+	ctx.NoteSource(n, oneui.SourceLocation{File: in.def.file, Line: el.Pos.Line, Col: el.Pos.Col})
+	if el.Scoped {
+		id, _ := in.def.comp.Scope()
+		ctx.SetAttribute(n, "data-oui-"+id, "")
+	}
+	for _, a := range el.Attrs {
+		a := a
+		if a.Name == "style" && a.Parts == nil {
+			for _, d := range gen.ParseStaticStyle(a.Static) {
+				ctx.SetStyle(n, d[0], d[1])
+			}
+			continue
+		}
+		if a.Parts == nil {
+			ctx.SetAttribute(n, a.Name, a.Static)
+			continue
+		}
+		mask, always := partsMask(a.Parts)
+		switch {
+		case a.Bool:
+			x := a.Parts[0].Expr
+			rt.BoolAttr(s, n, a.Name, mask, always, func() bool { return e.boolean(x) })
+		case len(a.Parts) == 1 && a.Parts[0].Expr != nil && a.Parts[0].Expr.Type != nil && a.Parts[0].Expr.Type.Kind == gen.KString:
+			rt.AttrOpt(s, n, a.Name, mask, always, func() string { return e.parts(a.Parts) })
+		default:
+			rt.Attr(s, n, a.Name, mask, always, func() string { return e.parts(a.Parts) })
+		}
+	}
+	for _, c := range el.Classes {
+		c := c
+		mask, always := maskOf(c.Cond)
+		rt.Class(s, n, c.Name, mask, always, func() bool { return e.boolean(c.Cond) })
+	}
+	for _, st := range el.Styles {
+		st := st
+		mask, always := maskOf(st.Expr)
+		rt.Style(s, n, st.Prop, mask, always, func() string { return e.str(st.Expr) })
+	}
+	for _, l := range el.Listen {
+		in.listener(l, n, s, e)
+	}
+	for _, b := range el.Binds {
+		in.twoWay(b, n, s, e)
+	}
+	if el.Ref != nil {
+		if r, ok := in.rv.Elem().FieldByName(el.Ref.Name).Addr().Interface().(*oneui.Ref); ok {
+			rt.Ref(s, r, n)
+		}
+	}
+	return in.block(el.Children, s, e, n, 0, false, kr)
+}
+
+func (in *instance) listener(l *gen.Listener, n oneui.Node, s *rt.Scope, e *env) {
+	rt.Listen(s, n, l.Event, func(ev *oneui.Event) {
+		in.guard(func() {
+			h := *e
+			h.ev = ev
+			switch {
+			case l.Inline != nil:
+				h.run(l.Inline)
+			default:
+				m := in.rv.MethodByName(l.Method.Name)
+				var args []reflect.Value
+				if l.Payload {
+					args = append(args, reflect.ValueOf(ev))
+				}
+				callValue(m, args)
+			}
+		})
+	})
+}
+
+func (in *instance) twoWay(b *gen.TwoWay, n oneui.Node, s *rt.Scope, e *env) {
+	mask, always := maskOf(b.Target)
+	store := func(v reflect.Value) {
+		in.guard(func() {
+			if b.Field != nil {
+				e.setState(b.Field.Name, v)
+				return
+			}
+			st := &gen.Stmts{Uses: b.Target.Uses}
+			e.assignPart(st, b.Target.Node, v)
+		})
+	}
+	if b.Prop == "checked" {
+		rt.BindChecked(s, n, mask, always, func() bool { return e.boolean(b.Target) }, func(v bool) { store(reflect.ValueOf(v)) })
+		return
+	}
+	get := func() string {
+		v := e.expr(b.Target)
+		if b.Kind == gen.KString {
+			return format(v)
+		}
+		return format(v)
+	}
+	rt.BindValue(s, n, "input", mask, always, get, func(text string) {
+		in.guard(func() {
+			cur := deref(e.expr(b.Target))
+			switch {
+			case !cur.IsValid() || cur.Kind() == reflect.String:
+				store(reflect.ValueOf(text))
+			case isInt(cur.Kind()):
+				if x, err := strconv.ParseInt(text, 10, 64); err == nil {
+					store(reflect.ValueOf(x).Convert(cur.Type()))
+				}
+			case isFloat(cur.Kind()):
+				if x, err := strconv.ParseFloat(text, 64); err == nil {
+					store(reflect.ValueOf(x).Convert(cur.Type()))
+				}
+			}
+		})
+	})
+	_ = b.Event
+}
+
+func (in *instance) ifBlock(f *gen.If, s *rt.Scope, e *env, parent, before oneui.Node, top bool) {
+	var xs []*gen.Expr
+	for _, br := range f.Branches {
+		xs = append(xs, br.Cond)
+	}
+	mask, always := maskOf(xs...)
+	pick := func() int {
+		for i, br := range f.Branches {
+			if e.boolean(br.Cond) {
+				return i
+			}
+		}
+		if f.HasElse {
+			return len(f.Branches)
+		}
+		return -1
+	}
+	var branches []func(*rt.Scope, oneui.Node, oneui.Node)
+	add := func(body gen.Block) {
+		branches = append(branches, func(ss *rt.Scope, p, b oneui.Node) { in.block(body, ss, e, p, b, true, nil) })
+	}
+	for _, br := range f.Branches {
+		add(br.Body)
+	}
+	if f.HasElse {
+		add(f.Else)
+	}
+	rt.If(s, parent, before, top, mask, always, pick, branches...)
+}
+
+func (in *instance) eachBlock(f *gen.Each, s *rt.Scope, e *env, parent, before oneui.Node, top bool) {
+	mask, always := maskOf(f.List)
+	rows := func(item any, idx int) *env {
+		cell := item
+		return e.with(
+			&rowVar{name: f.Item, get: func() reflect.Value { return reflect.ValueOf(cell) }, set: func(v reflect.Value) { cell = v.Interface() }},
+			&rowVar{name: f.Index, get: func() reflect.Value { return reflect.ValueOf(idx) }},
+		)
+	}
+	rt.Each[any, any](s, parent, before, top, mask, always,
+		func() []any {
+			v := deref(e.expr(f.List))
+			if !v.IsValid() {
+				return nil
+			}
+			out := make([]any, v.Len())
+			for i := range out {
+				out[i] = v.Index(i).Interface()
+			}
+			return out
+		},
+		func(item any, idx int) any {
+			k := rows(item, idx).expr(f.Key)
+			if !k.IsValid() {
+				return nil
+			}
+			return k.Interface()
+		},
+		func(ss *rt.Scope, row *rt.Row[any], p, b oneui.Node) {
+			re := e.with(
+				&rowVar{name: f.Item, get: func() reflect.Value { return reflect.ValueOf(row.Item) },
+					set: func(v reflect.Value) { row.Item = v.Interface() }},
+				&rowVar{name: f.Index, get: func() reflect.Value { return reflect.ValueOf(row.Index) }},
+			)
+			in.block(f.Body, ss, re, p, b, true, nil)
+		})
+}
+
+func (in *instance) child(ch *gen.Child, s *rt.Scope, e *env, parent, before oneui.Node, top bool) {
+	mk, err := lookupFactory(ch.Comp.Pkg.ImportPath, ch.Comp.Name)
+	if err != nil {
+		in.ctx.Report(err)
+		return
+	}
+	child := mk()
+	crv := reflect.ValueOf(child)
+	set := func(name string, v reflect.Value) {
+		in.guard(func() {
+			m := crv.MethodByName("Set" + name)
+			if !m.IsValid() {
+				fail("%s has no parameter %s", ch.Comp.Name, name)
+			}
+			callValue(m, []reflect.Value{v})
+		})
+	}
+	for _, p := range ch.Params {
+		p := p
+		name := p.Field.Name
+		switch {
+		case p.Callback != nil:
+			m := crv.MethodByName("Set" + name)
+			ft := m.Type().In(0)
+			fn := reflect.MakeFunc(ft, func([]reflect.Value) []reflect.Value {
+				in.guard(func() { e.run(p.Callback) })
+				return nil
+			})
+			set(name, fn)
+		case p.Expr != nil:
+			mask, always := maskOf(p.Expr)
+			set(name, e.expr(p.Expr))
+			s.Watch(mask, always, func() { set(name, e.expr(p.Expr)) })
+		case p.Parts != nil:
+			mask, always := partsMask(p.Parts)
+			set(name, reflect.ValueOf(e.parts(p.Parts)))
+			s.Watch(mask, always, func() { set(name, reflect.ValueOf(e.parts(p.Parts))) })
+		default:
+			in.guard(func() { set(name, literalValue(p.Literal)) })
+		}
+	}
+	if len(ch.Slots) > 0 {
+		slots := rt.Slots{}
+		for _, sl := range ch.Slots {
+			sl := sl
+			slots[sl.Name] = func(p, b oneui.Node) *rt.Scope {
+				ss := s.Sub()
+				in.block(sl.Body, ss, e, p, b, true, nil)
+				return ss
+			}
+		}
+		if a, ok := child.(interface{ SetAux(any) }); ok {
+			rt.SetSlots(a, slots)
+		}
+	}
+	s.Mount(child, parent, before, top)
+}

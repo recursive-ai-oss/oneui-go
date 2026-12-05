@@ -202,6 +202,20 @@ func (d *Document) emit(n *Node, ev changeset.Event) {
 	d.events = append(d.events, queued{n, ev})
 }
 
+// batch opens a batch on a dispatcher that has them and returns the function that closes it.
+// The handlers an event, or one user action's run of events, reaches change state together, and
+// the consequences go out as a single change set, as when a browser runs them in one task.
+func (d *Document) batch() func() {
+	if b, ok := d.dispatcher.(interface {
+		BeginBatch()
+		EndBatch()
+	}); ok {
+		b.BeginBatch()
+		return b.EndBatch
+	}
+	return func() {}
+}
+
 // flushEvents delivers queued events in order. It is not re-entered: a handler
 // that makes the context apply a set (and so raise more events) only appends.
 func (d *Document) flushEvents() {
@@ -210,6 +224,7 @@ func (d *Document) flushEvents() {
 	}
 	d.flushing = true
 	defer func() { d.flushing = false }()
+	defer d.batch()()
 	for len(d.events) > 0 {
 		q := d.events[0]
 		d.events = d.events[1:]
@@ -246,6 +261,7 @@ func (d *Document) deliver(n *Node, ev changeset.Event) (prevented bool) {
 // fire raises an event and delivers it at once, including events queued
 // before it, so order is kept.
 func (d *Document) fire(n *Node, ev changeset.Event) (prevented bool) {
+	defer d.batch()()
 	d.flushEvents()
 	return d.deliver(n, ev)
 }

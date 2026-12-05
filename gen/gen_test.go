@@ -1,0 +1,198 @@
+package gen_test
+
+import (
+	"bytes"
+	"flag"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"recursiveai.org/go/oneui/gen"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+const baseGo = `package p
+
+import "recursiveai.org/go/oneui"
+
+type Todo struct {
+	ID    int
+	Title string
+	Done  bool
+}
+
+type Comp struct {
+	oneui.Base
+	Count int    ` + "`oneui:\"state\"`" + `
+	Name  string ` + "`oneui:\"state\"`" + `
+	Agree bool   ` + "`oneui:\"state\"`" + `
+	Items []Todo ` + "`oneui:\"state\"`" + `
+	Box   oneui.Ref
+	Plain int
+}
+
+func (c *Comp) Inc()                      {}
+func (c *Comp) Pick(e *oneui.MouseEvent)  {}
+func (c *Comp) Two(a, b int)              {}
+func (c *Comp) Give() int                 { return 1 }
+
+type Other struct {
+	oneui.Base
+	Title string ` + "`oneui:\"param\"`" + `
+}
+
+type Child struct {
+	oneui.Base
+	Title string ` + "`oneui:\"param,required\"`" + `
+	Size  int    ` + "`oneui:\"param\"`" + `
+}
+`
+
+func run(t *testing.T, goSrc string, files map[string]string) *gen.Result {
+	t.Helper()
+	in := gen.Input{Files: map[string]string{"comp.go": goSrc}, ImportPath: "example.test/p"}
+	for n, c := range files {
+		in.Files[n] = c
+	}
+	res, err := gen.Generate(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// TestDiagnostics checks, for each diagnostic the generator reports, that a bad template fails
+// with that ID at that position.
+func TestDiagnostics(t *testing.T) {
+	cases := []struct {
+		name, id string
+		html     string
+		css      string
+		goSrc    string
+		line     int
+		col      int
+	}{
+		{name: "mismatched close", id: "OUI0004", html: "<div>\n  <p>text\n</div>", line: 3, col: 1},
+		{name: "unknown element", id: "OUI0010", html: "<div></div>\n<blink>x</blink>", line: 2, col: 1},
+		{name: "unknown attribute", id: "OUI0011", html: `<div foo="1"></div>`, line: 1, col: 6},
+		{name: "unknown directive", id: "OUI0012", html: `<div foo:bar="1"></div>`, line: 1, col: 6},
+		{name: "script", id: "OUI0013", html: `<script></script>`, line: 1, col: 1},
+		{name: "onclick", id: "OUI0014", html: `<button onclick="Inc">x</button>`, line: 1, col: 9},
+		{name: "dynamic style", id: "OUI0015", html: `<div style="color: {Name}"></div>`, line: 1, col: 6},
+		{name: "unknown event", id: "OUI0020", html: `<button on:clik="Inc">x</button>`, line: 1, col: 12},
+		{name: "unknown handler", id: "OUI0021", html: `<button on:click="Nope">x</button>`, line: 1, col: 19},
+		{name: "handler returns", id: "OUI0022", html: `<button on:click="Give">x</button>`, line: 1, col: 19},
+		{name: "class without braces", id: "OUI0030", html: `<p class:big="Count">x</p>`, line: 1, col: 4},
+		{name: "unknown field", id: "OUI0031", html: `<p>{Nope}</p>`, line: 1, col: 5},
+		{name: "wrong type", id: "OUI0032", html: `<template if="{Count}"><p>x</p></template>`, line: 1, col: 16},
+		{name: "bind on div", id: "OUI0040", html: `<div bind:value="Name"></div>`, line: 1, col: 6},
+		{name: "bind to expression", id: "OUI0041", html: `<input bind:value="Name + 1">`, line: 1, col: 20},
+		{name: "else without if", id: "OUI0050", html: `<p>x</p><template else><p>y</p></template>`, line: 1, col: 19},
+		{name: "each without key", id: "OUI0051", html: `<template each="{Items}" item="t"><p>{t.Title}</p></template>`, line: 1, col: 1},
+		{name: "plain template", id: "OUI0052", html: `<template><p>x</p></template>`, line: 1, col: 1},
+		{name: "unknown parameter", id: "OUI0060", html: `<Child Title="a" Nope="b" />`, line: 1, col: 18},
+		{name: "missing parameter", id: "OUI0061", html: `<Child />`, line: 1, col: 1},
+		{name: "bad parameter value", id: "OUI0062", html: `<Child Title="a" Size="big" />`, line: 1, col: 18},
+		{name: "unknown slot", id: "OUI0063", html: `<Other Title="t"><template slot="zzz">x</template></Other>`, line: 1, col: 28},
+		{name: "ref to a plain field", id: "OUI0070", html: `<p ref="Plain">x</p>`, line: 1, col: 4},
+		{name: "css bad syntax", id: "OUI0100", html: `<p>x</p>`, css: `p { color: red;`, line: 1, col: 3},
+		{name: "css unknown property", id: "OUI0101", html: `<p>x</p>`, css: `p { colour: red; }`, line: 1, col: 5},
+		{name: "css bad value", id: "OUI0102", html: `<p>x</p>`, css: `p { flex-direction: sideways; }`, line: 1, col: 21},
+		{name: "no component", id: "OUI0001", html: `<p>x</p>`, goSrc: `package p`, line: 1, col: 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			src := baseGo
+			if c.goSrc != "" {
+				src = c.goSrc
+			}
+			files := map[string]string{}
+			name := "Comp"
+			if c.id == "OUI0001" {
+				name = "Orphan"
+			}
+			files[name+".html"] = c.html
+			files["Other.html"] = `<slot name="a" />`
+			if c.css != "" {
+				files[name+".css"] = c.css
+			}
+			res := run(t, src, files)
+			var got []string
+			for _, d := range res.Diagnostics {
+				got = append(got, d.String())
+				if d.ID == c.id && (d.Line == c.line && d.Col == c.col) {
+					return
+				}
+			}
+			t.Fatalf("want %s at %d:%d, got %v", c.id, c.line, c.col, got)
+		})
+	}
+}
+
+// TestGolden compares the generated files with the committed ones and checks that a second run is
+// byte-identical.
+func TestGolden(t *testing.T) {
+	dir := filepath.Join("testdata", "counter")
+	in := gen.Input{Files: map[string]string{}, ImportPath: "example.test/counter"}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Files[e.Name()] = string(b)
+	}
+	first, err := gen.Generate(in)
+	if err != nil || first.HasErrors() {
+		t.Fatalf("generate: %v %v", err, first.Diagnostics)
+	}
+	second, _ := gen.Generate(in)
+	var names []string
+	for n := range first.Files {
+		names = append(names, n)
+		if !bytes.Equal(first.Files[n], second.Files[n]) {
+			t.Errorf("%s differs between two runs", n)
+		}
+	}
+	sort.Strings(names)
+	gold := filepath.Join(dir, "golden")
+	if *update {
+		os.MkdirAll(gold, 0o755)
+	}
+	for _, n := range names {
+		p := filepath.Join(gold, n+".golden")
+		if *update {
+			if err := os.WriteFile(p, first.Files[n], 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		want, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatalf("missing golden file %s (run with -update): %v", p, err)
+		}
+		if !bytes.Equal(want, first.Files[n]) {
+			t.Errorf("%s does not match %s (run with -update after checking the change)", n, p)
+		}
+	}
+	if !*update {
+		ents, _ := os.ReadDir(gold)
+		if len(ents) != len(names) {
+			t.Errorf("golden folder has %d files, generator wrote %d", len(ents), len(names))
+		}
+	}
+	for n, b := range first.Files {
+		if strings.Contains(string(b), "math/rand") || strings.Contains(string(b), "time.Now") {
+			t.Errorf("%s depends on something that varies", n)
+		}
+	}
+}

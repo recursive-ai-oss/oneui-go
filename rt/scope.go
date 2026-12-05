@@ -1,0 +1,414 @@
+// Package rt is the small support library that code written by `oneui
+// generate` calls. It is public because generated code lives in your package,
+// but it is not an authoring API: its shape follows what the generator needs
+// and can change between releases.
+//
+// A [Scope] is a region of a component's UI with its own bindings: the
+// component's top level, each branch of an if block, each row of an each
+// block, the content a parent passes into a slot. A binding reads the
+// component's state, remembers the text, bool or string it last wrote, and
+// writes only when that changes. State changes name the bindings to run by a
+// bit mask, so an update touches only the nodes bound to what changed.
+//
+// Everything here runs on the goroutine that owns the [oneui.Context].
+package rt
+
+import (
+	"fmt"
+
+	"recursiveai.org/go/oneui"
+)
+
+// RowBit is the pseudo state bit set while a row of an each block runs after
+// its item or index may have changed. A binding that reads a row variable
+// includes it in its mask. State fields use bits 0 to 62.
+const RowBit uint64 = 1 << 63
+
+type bind struct {
+	mask   uint64
+	always bool
+	fn     func()
+}
+
+// extent is anything that can list the top-level nodes it currently owns, in
+// document order: a scope, an if block, an each block.
+type extent interface{ Nodes() []oneui.Node }
+
+type entry struct {
+	node oneui.Node
+	ext  extent
+}
+
+// SlotFill builds the content a parent passes into a slot. It creates the
+// nodes in parent before the sibling before, in a scope of the declaring
+// component, and returns that scope.
+type SlotFill func(parent, before oneui.Node) *Scope
+
+// Slots maps slot names to their content; the default slot is "".
+type Slots map[string]SlotFill
+
+// SetSlots stores the slot content a parent passes to a child component. Call
+// it before the child is mounted.
+func SetSlots(child interface{ SetAux(any) }, slots Slots) { child.SetAux(slots) }
+
+// Scope is a region of the UI with its own bindings. Create the root scope of
+// a component with [NewScope] in its Build.
+type Scope struct {
+	// Ctx is the context the component is mounted in.
+	Ctx *oneui.Context
+	// Owner is the component the scope belongs to.
+	Owner *oneui.Base
+
+	root     *Scope
+	parent   *Scope
+	epoch    uint64 // on the root: the number of the current update round
+	dirty    uint64 // on the root: the mask of the current update round
+	stamp    uint64 // the round this scope last ran in
+	binds    []bind
+	subs     []*Scope
+	ents     []entry
+	comps    []oneui.Component
+	cleanups []func()
+	slots    Slots
+	loose    []oneui.Node // anchors of blocks that are not at the top of the scope
+	dead     bool
+}
+
+// NewScope returns the root scope of a component that is being built, stores
+// it with the component and arranges for it to be torn down when the
+// component is unmounted. Slot content a parent stored with [SetSlots] is
+// picked up here.
+func NewScope(ctx *oneui.Context, owner *oneui.Base) *Scope {
+	s := &Scope{Ctx: ctx, Owner: owner}
+	s.root = s
+	if sl, ok := owner.Aux().(Slots); ok {
+		s.slots = sl
+	}
+	owner.SetAux(s)
+	owner.AtDispose(s.Dispose)
+	return s
+}
+
+// ScopeOf returns the root scope of a mounted generated component, or nil.
+func ScopeOf(c oneui.Component) *Scope {
+	if a, ok := c.(interface{ Aux() any }); ok {
+		s, _ := a.Aux().(*Scope)
+		return s
+	}
+	return nil
+}
+
+// Sub returns a nested scope, run and torn down with s.
+func (s *Scope) Sub() *Scope {
+	ns := &Scope{Ctx: s.Ctx, Owner: s.Owner, root: s.root, parent: s, slots: s.slots}
+	ns.stamp = s.root.epoch
+	s.subs = append(s.subs, ns)
+	return ns
+}
+
+// Run brings the bindings whose mask intersects dirty up to date, then those
+// of the nested scopes. It is the body of a generated Update.
+func (s *Scope) Run(dirty uint64) {
+	s.root.epoch++
+	s.root.dirty = dirty
+	s.run(dirty)
+}
+
+func (s *Scope) run(dirty uint64) {
+	s.stamp = s.root.epoch
+	for i := 0; i < len(s.binds); i++ {
+		if b := s.binds[i]; b.always || b.mask&dirty != 0 {
+			b.fn()
+		}
+	}
+	if len(s.subs) == 0 {
+		return
+	}
+	subs := append([]*Scope(nil), s.subs...)
+	for _, sub := range subs {
+		if !sub.dead && sub.stamp != s.root.epoch {
+			sub.run(dirty)
+		}
+	}
+}
+
+// Bind registers fn to run whenever a state bit in mask is dirty, or on every
+// update when always is true, and runs it once now.
+func (s *Scope) Bind(mask uint64, always bool, fn func()) {
+	s.binds = append(s.binds, bind{mask, always, fn})
+	fn()
+}
+
+// Watch registers fn like Bind, without running it now.
+func (s *Scope) Watch(mask uint64, always bool, fn func()) {
+	s.add(mask, always, fn)
+}
+
+func (s *Scope) add(mask uint64, always bool, fn func()) {
+	s.binds = append(s.binds, bind{mask, always, fn})
+}
+
+// Place inserts a top-level node of the scope. Nodes that are not at the top
+// of a scope are inserted with Context.Insert.
+func (s *Scope) Place(parent, n, before oneui.Node) {
+	s.Ctx.Insert(parent, n, before)
+	s.ents = append(s.ents, entry{node: n})
+}
+
+// Keep records a node that is already in the document as a top-level node of the scope, so that
+// unmounting the scope removes it. Template reload uses it for elements it carries over.
+func (s *Scope) Keep(n oneui.Node) { s.ents = append(s.ents, entry{node: n}) }
+
+// placeExt records a block that owns top-level nodes of the scope.
+func (s *Scope) placeExt(e extent) { s.ents = append(s.ents, entry{ext: e}) }
+
+// Nodes lists the top-level nodes the scope owns now, in order.
+func (s *Scope) Nodes() []oneui.Node {
+	var out []oneui.Node
+	for _, e := range s.ents {
+		if e.ext != nil {
+			out = append(out, e.ext.Nodes()...)
+		} else {
+			out = append(out, e.node)
+		}
+	}
+	return out
+}
+
+// Dispose unmounts the child components of the scope, runs its cleanups and
+// removes its top-level nodes. It is safe to call more than once.
+func (s *Scope) Dispose() { s.DisposeKeeping(nil) }
+
+// DisposeKeeping is Dispose, except that top-level nodes for which keep reports true stay in the
+// document. Template reload uses it to carry the nodes of unchanged elements, with their typed text,
+// focus and scroll position, into the rebuilt tree.
+func (s *Scope) DisposeKeeping(keep func(oneui.Node) bool) {
+	if s.dead {
+		return
+	}
+	s.dead = true
+	for len(s.subs) > 0 {
+		s.subs[len(s.subs)-1].DisposeKeeping(keep)
+	}
+	for i := len(s.comps) - 1; i >= 0; i-- {
+		if err := s.Owner.Unmount(s.comps[i]); err != nil {
+			s.Ctx.Report(err)
+		}
+	}
+	s.comps = nil
+	for i := len(s.cleanups) - 1; i >= 0; i-- {
+		s.cleanups[i]()
+	}
+	s.cleanups = nil
+	for _, e := range s.ents {
+		if e.ext == nil && (keep == nil || !keep(e.node)) {
+			s.Ctx.Remove(e.node)
+		}
+	}
+	s.ents = nil
+	if keep != nil {
+		// Reload mode: the elements around the block stay, so its anchor must not.
+		for _, n := range s.loose {
+			s.Ctx.Remove(n)
+		}
+	}
+	s.loose = nil
+	if p := s.parent; p != nil {
+		for i, x := range p.subs {
+			if x == s {
+				p.subs = append(p.subs[:i], p.subs[i+1:]...)
+				break
+			}
+		}
+	}
+}
+
+// Components lists the child components mounted in the scope and its nested scopes, in order.
+func (s *Scope) Components() []oneui.Component {
+	out := append([]oneui.Component(nil), s.comps...)
+	for _, sub := range s.subs {
+		out = append(out, sub.Components()...)
+	}
+	return out
+}
+
+// ---- child components and slots -----------------------------------------------------------
+
+// Mount mounts a child component into parent before the sibling before. top
+// says the component is at the top of the scope.
+func (s *Scope) Mount(child oneui.Component, parent, before oneui.Node, top bool) {
+	if err := s.Owner.Mount(child, parent, before); err != nil {
+		s.Ctx.Report(err)
+		return
+	}
+	s.comps = append(s.comps, child)
+	if top {
+		s.ents = append(s.ents, entry{ext: compExtent{child}})
+	}
+}
+
+type compExtent struct{ c oneui.Component }
+
+func (e compExtent) Nodes() []oneui.Node {
+	if cs := ScopeOf(e.c); cs != nil {
+		return cs.Nodes()
+	}
+	return nil
+}
+
+// Slot renders the content a parent passed for the named slot, or fallback
+// when there is none. top says the slot is at the top of the scope.
+func (s *Scope) Slot(name string, parent, before oneui.Node, top bool, fallback func()) {
+	fill, ok := s.slots[name]
+	if !ok {
+		fallback()
+		return
+	}
+	ss := fill(parent, before)
+	if ss == nil {
+		return
+	}
+	s.cleanups = append(s.cleanups, ss.Dispose)
+	if top {
+		s.ents = append(s.ents, entry{ext: ss})
+	}
+}
+
+// ---- if blocks ------------------------------------------------------------------------------
+
+type ifBlock struct {
+	s        *Scope
+	parent   oneui.Node
+	anchor   oneui.Node
+	branches []func(*Scope, oneui.Node, oneui.Node)
+	cur      int
+	sub      *Scope
+}
+
+func (b *ifBlock) Nodes() []oneui.Node {
+	if b.sub != nil {
+		return b.sub.Nodes()
+	}
+	return nil
+}
+
+func (b *ifBlock) show(i int) {
+	if i == b.cur {
+		return
+	}
+	if b.sub != nil {
+		b.sub.Dispose()
+		b.sub = nil
+	}
+	b.cur = i
+	if i >= 0 && i < len(b.branches) {
+		b.sub = b.s.Sub()
+		b.branches[i](b.sub, b.parent, b.anchor)
+	}
+}
+
+// If builds a conditional block at the current position. pick returns the
+// index of the branch to show, or -1 for none; it is re-evaluated when a bit
+// of mask is dirty. A branch builds its nodes into the parent it is given
+// before the sibling it is given, placing its top-level nodes with its scope.
+// An empty text node marks the end of the block.
+func If(s *Scope, parent, before oneui.Node, top bool, mask uint64, always bool, pick func() int, branches ...func(*Scope, oneui.Node, oneui.Node)) {
+	anchor := s.Ctx.CreateText("")
+	b := &ifBlock{s: s, parent: parent, anchor: anchor, branches: branches, cur: -1}
+	if top {
+		s.placeExt(b)
+		s.Place(parent, anchor, before)
+	} else {
+		s.Ctx.Insert(parent, anchor, before)
+		s.loose = append(s.loose, anchor)
+	}
+	s.Bind(mask, always, func() { b.show(pick()) })
+}
+
+// ---- each blocks ----------------------------------------------------------------------------
+
+// Row is one row of an each block: the current item and index, and the scope
+// holding the row's nodes and bindings. A row's Item and Index are updated in
+// place when the list changes, so closures that read them see current values.
+type Row[T any] struct {
+	Item  T
+	Index int
+	Scope *Scope
+}
+
+type eachBlock[K comparable, T any] struct {
+	s      *Scope
+	parent oneui.Node
+	end    oneui.Node
+	rows   *oneui.Rows[K, *Row[T]]
+	items  []T
+	build  func(*Scope, *Row[T], oneui.Node, oneui.Node)
+}
+
+func (e *eachBlock[K, T]) Nodes() []oneui.Node {
+	var out []oneui.Node
+	for i := 0; i < e.rows.Len(); i++ {
+		out = append(out, e.rows.Row(i).Scope.Nodes()...)
+	}
+	return out
+}
+
+// Each builds a keyed list at the current position. items returns the list
+// and key the key of an item; rows keep their nodes while their key stays and
+// only rows outside the longest already-ordered run are moved. The list is
+// re-read when a bit of mask is dirty. build creates one row's nodes into the
+// parent before the sibling it is given. An empty text node marks the end of
+// the block.
+func Each[K comparable, T any](s *Scope, parent, before oneui.Node, top bool, mask uint64, always bool,
+	items func() []T, key func(T, int) K, build func(*Scope, *Row[T], oneui.Node, oneui.Node)) {
+	end := s.Ctx.CreateText("")
+	e := &eachBlock[K, T]{s: s, parent: parent, end: end, build: build}
+	ctx := s.Ctx
+	e.rows = oneui.NewRows(oneui.RowOps[K, *Row[T]]{
+		Create: func(index int, k K, before oneui.Node) *Row[T] {
+			row := &Row[T]{Item: e.items[index], Index: index}
+			row.Scope = s.Sub()
+			build(row.Scope, row, parent, before)
+			if len(row.Scope.Nodes()) == 0 {
+				row.Scope.Place(parent, ctx.CreateText(""), before)
+			}
+			return row
+		},
+		Move: func(row *Row[T], before oneui.Node) {
+			for _, n := range row.Scope.Nodes() {
+				ctx.Move(parent, n, before)
+			}
+		},
+		Remove: func(row *Row[T]) { row.Scope.Dispose() },
+		First:  func(row *Row[T]) oneui.Node { return row.Scope.Nodes()[0] },
+	}, end)
+	if top {
+		s.placeExt(e)
+		s.Place(parent, end, before)
+	} else {
+		ctx.Insert(parent, end, before)
+		s.loose = append(s.loose, end)
+	}
+	s.Bind(mask, always, func() { e.sync(items(), key) })
+}
+
+func (e *eachBlock[K, T]) sync(items []T, key func(T, int) K) {
+	keys := make([]K, len(items))
+	for i, it := range items {
+		keys[i] = key(it, i)
+	}
+	e.items = items
+	if err := e.rows.Sync(keys); err != nil {
+		e.s.Ctx.Report(fmt.Errorf("oneui: %w", err))
+		return
+	}
+	dirty := e.s.curDirty()
+	for i := 0; i < e.rows.Len(); i++ {
+		row := e.rows.Row(i)
+		row.Item, row.Index = items[i], i
+		row.Scope.run(dirty | RowBit)
+	}
+}
+
+// curDirty is the mask the innermost running update was started with.
+func (s *Scope) curDirty() uint64 { return s.root.dirty }

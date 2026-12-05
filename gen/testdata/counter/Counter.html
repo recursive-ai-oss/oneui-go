@@ -1,0 +1,12 @@
+<div class="box" ref="{Box}" class:open="{Open}">
+  <button on:click="Increment">Clicked {Count} times</button>
+  <input bind:value="Name">
+  <p title="Hi {Name}!">{Name}</p>
+  <template if="{Count > 2}"><b>many</b></template>
+  <template else><i>few</i></template>
+  <ul>
+    <template each="{Items}" item="t" index="i" key="{t.ID}">
+      <li class:done="{t.Done}" on:click="{Toggle(t.ID)}">{i}: {t.Title}</li>
+    </template>
+  </ul>
+</div>
