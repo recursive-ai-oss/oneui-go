@@ -195,7 +195,7 @@ func BenchmarkRender(b *testing.B) {
 func changeBytes(tb testing.TB, mutate func(g int), ctx *oneui.Context, rec *recorder) int {
 	tb.Helper()
 	rec.last = 0
-	mutate(0)
+	mutate(1)
 	if err := ctx.Commit(); err != nil {
 		tb.Fatal(err)
 	}
