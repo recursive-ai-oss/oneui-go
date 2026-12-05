@@ -3,6 +3,8 @@
 package oneuiapp
 
 import (
+	"io"
+
 	"recursiveai.org/go/oneui/rt"
 )
 
@@ -23,3 +25,31 @@ func (c *List) SetRows(v []Row) {
 
 // NotifyRowsChanged updates the nodes bound to Rows after it was changed in place.
 func (c *List) NotifyRowsChanged() { c.Invalidate(bitListRows) }
+
+// RenderHTML writes the markup of List for its current state to w, without creating nodes or
+// change sets: first paint and server-side rendering. The output is the canonical serialisation
+// of the document a mount builds (see oneui/dom). Lifecycle callbacks do not run, stylesheets and
+// event handlers are not part of the markup, and a keyed list is not checked for duplicate keys.
+func (c *List) RenderHTML(w io.Writer) error {
+	h, outer := rt.NewHTML(w)
+	h.Raw("<ul class=\"list\">")
+	for i2, it1 := range c.Rows {
+		_, _ = i2, it1
+		h.Raw("<li class=\"row")
+		if it1.Done {
+			h.Raw(" done")
+		}
+		h.Raw("\"><span class=\"id\">")
+		h.Int(it1.ID)
+		h.Raw("</span><a href=\"#/")
+		h.Int(it1.ID)
+		h.Raw("\">")
+		h.Text(it1.Label)
+		h.Raw("</a></li>")
+	}
+	h.Raw("</ul>")
+	if outer {
+		return h.Close()
+	}
+	return nil
+}

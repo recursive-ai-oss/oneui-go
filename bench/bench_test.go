@@ -81,6 +81,13 @@ func TestOutputsAgree(t *testing.T) {
 
 	check := func(step string) {
 		t.Helper()
+		var fast bytes.Buffer
+		if err := ol.RenderHTML(&fast); err != nil {
+			t.Fatal(err)
+		}
+		if fast.String() != doc.HTML() {
+			t.Fatalf("%s: oneui RenderHTML differs from the mounted document", step)
+		}
 		if err := templHTML(rows, &buf); err != nil {
 			t.Fatal(err)
 		}
@@ -119,6 +126,19 @@ func TestOutputsAgree(t *testing.T) {
 // hands it to a document.
 func BenchmarkRender(b *testing.B) {
 	rows := bench.Rows(listSize)
+	// render to HTML: the generated string renderer against templ and go-app's HTMLString.
+	b.Run("oneui-html", func(b *testing.B) {
+		var buf bytes.Buffer
+		l := &oneuiapp.List{Rows: oneuiapp.FromBench(rows)}
+		b.ReportAllocs()
+		for b.Loop() {
+			buf.Reset()
+			if err := l.RenderHTML(&buf); err != nil {
+				b.Fatal(err)
+			}
+		}
+		b.ReportMetric(float64(buf.Len()), "out-B/op")
+	})
 	b.Run("oneui-changeset", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
@@ -252,6 +272,27 @@ func update(b *testing.B, all bool) {
 	}
 	b.Run("oneui-changeset", func(b *testing.B) { oneuiRun(b, func() changeset.Sink { return discard{} }) })
 	b.Run("oneui-dom", func(b *testing.B) { oneuiRun(b, func() changeset.Sink { return dom.New() }) })
+	b.Run("oneui-html-rerender", func(b *testing.B) {
+		l := &oneuiapp.List{Rows: oneuiapp.FromBench(bench.Rows(listSize))}
+		var buf bytes.Buffer
+		b.ReportAllocs()
+		g := 1
+		for b.Loop() {
+			g++
+			buf.Reset()
+			if all {
+				for i := range l.Rows {
+					l.Rows[i].Label, l.Rows[i].Done = labels[g&1][i], g&1 == 1
+				}
+			} else {
+				l.Rows[mid].Label = labels[g&1][mid]
+			}
+			if err := l.RenderHTML(&buf); err != nil {
+				b.Fatal(err)
+			}
+		}
+		b.ReportMetric(float64(buf.Len()), "out-B/op")
+	})
 	b.Run("templ", func(b *testing.B) {
 		var buf bytes.Buffer
 		b.ReportAllocs()

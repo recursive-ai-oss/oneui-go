@@ -3,6 +3,8 @@
 package counter
 
 import (
+	"io"
+
 	"recursiveai.org/go/oneui/rt"
 )
 
@@ -62,3 +64,49 @@ func (c *Counter) SetOpen(v bool) {
 
 // NotifyOpenChanged updates the nodes bound to Open after it was changed in place.
 func (c *Counter) NotifyOpenChanged() { c.Invalidate(bitCounterOpen) }
+
+// RenderHTML writes the markup of Counter for its current state to w, without creating nodes or
+// change sets: first paint and server-side rendering. The output is the canonical serialisation
+// of the document a mount builds (see oneui/dom). Lifecycle callbacks do not run, stylesheets and
+// event handlers are not part of the markup, and a keyed list is not checked for duplicate keys.
+func (c *Counter) RenderHTML(w io.Writer) error {
+	h, outer := rt.NewHTML(w)
+	h.Raw("<div class=\"box")
+	if c.Open {
+		h.Raw(" open")
+	}
+	h.Raw("\" data-oui-d8545ba2=\"\"><button data-oui-d8545ba2=\"\">Clicked ")
+	h.Int(c.Count)
+	h.Raw(" times</button><input data-oui-d8545ba2=\"\" .value=\"")
+	h.Attr(c.Name)
+	h.Raw("\"><p data-oui-d8545ba2=\"\" title=\"Hi ")
+	h.Attr(c.Name)
+	h.Raw("!\">")
+	h.Text(c.Name)
+	h.Raw("</p>")
+	if c.Count > 2 {
+		h.Raw("<b data-oui-d8545ba2=\"\">many</b>")
+	} else {
+		h.Raw("<i data-oui-d8545ba2=\"\">few</i>")
+	}
+	h.Raw("<ul data-oui-d8545ba2=\"\">")
+	for i2, it1 := range c.Items {
+		_, _ = i2, it1
+		h.Raw("<li")
+		h.ClassOpen()
+		if it1.Done {
+			h.ClassOn("done")
+		}
+		h.ClassClose()
+		h.Raw(" data-oui-d8545ba2=\"\">")
+		h.Int(i2)
+		h.Raw(": ")
+		h.Text(it1.Title)
+		h.Raw("</li>")
+	}
+	h.Raw("</ul></div>")
+	if outer {
+		return h.Close()
+	}
+	return nil
+}

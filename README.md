@@ -20,6 +20,10 @@ if got := page.Text("button"); got != "Clicked 1 times" {
 }
 ```
 
+## Rendering to HTML
+
+Every generated component has `RenderHTML(w io.Writer) error`, and `oneui.RenderHTML(w, c)` works on any `oneui.Component`: the markup for the current state, written without creating nodes, for first paint or server-side rendering. It is the markup a mount would build, byte for byte, as the reference document serialises it.
+
 ## In the browser
 
 `recursiveai.org/go/oneui/browser` (`GOOS=js GOARCH=wasm`) applies change sets to the page's real DOM, routes DOM events back to your handlers and registers components as custom elements:

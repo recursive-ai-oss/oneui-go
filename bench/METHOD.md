@@ -18,11 +18,21 @@ A `<ul class="list">` of rows. Row *i* is `<li class="row [done]"><span class="i
 
 ## Correctness first
 
-`TestOutputsAgree` runs before any timing (`run.sh` stops if it fails). It renders the list with all three, and compares the normalised markup of the `<ul>`: parsed with `golang.org/x/net/html`, attributes and class tokens sorted, indentation whitespace dropped. It checks three states: the initial 1,000 rows, after one row's text changed, and after every row's text and done flag changed. For oneui the markup is the reference document after the change sets were applied, so the check also proves that the incremental updates leave the same document a fresh render gives.
+`TestOutputsAgree` runs before any timing (`run.sh` stops if it fails). It renders the list with all three (oneui through `RenderHTML` as well as through a mount), and compares the normalised markup of the `<ul>`: parsed with `golang.org/x/net/html`, attributes and class tokens sorted, indentation whitespace dropped. It checks three states: the initial 1,000 rows, after one row's text changed, and after every row's text and done flag changed. For oneui the markup is the reference document after the change sets were applied, so the check also proves that the incremental updates leave the same document a fresh render gives.
 
 ## Rows
 
-**(a) Render: `BenchmarkRender`.** Build the list of 1,000 rows from nothing.
+**(a) Render: `BenchmarkRender`.** Produce the list of 1,000 rows from nothing. Two jobs are measured, and reported as two rows.
+
+*Render to HTML* is the like-for-like row against templ and go-app: markup out, nothing retained.
+
+| Sub-benchmark | What is timed |
+|---|---|
+| `oneui-html` | the generated `RenderHTML(w)`: markup written to a reused `bytes.Buffer`, no nodes and no change set |
+| `templ` | `List(rows).Render` into a reused `bytes.Buffer` |
+| `goapp-html` | `(*List).Render()` and `app.HTMLString`: the element tree built, then serialised |
+
+*Mount to change set* is the work templ does not do: create the retained nodes that later updates patch, in a form any backend can apply.
 
 | Sub-benchmark | What is timed |
 |---|---|
@@ -30,17 +40,16 @@ A `<ul class="list">` of rows. Row *i* is `<li class="row [done]"><span class="i
 | `oneui-dom` | The same, applied to a new reference document (`dom.New`) |
 | `oneui-dom-html` | The same, then the document serialised to HTML (`Document.HTML`): the closest to the other libraries' output |
 | `oneui-changeset-warm`, `oneui-dom-warm` | A long-lived context: the list is emptied (untimed) and refilled with the 1,000 rows. Buffers the context keeps are already grown, as in a running app |
-| `templ` | `List(rows).Render` into a reused `bytes.Buffer` |
-| `goapp-tree` | `(*List).Render()`: building the element tree only |
-| `goapp-html` | the tree and `app.HTMLString` |
+| `goapp-tree` | `(*List).Render()`: building the element tree only, go-app's counterpart of the mount |
 
-oneui's work is not the same job as templ's. templ writes a string once. oneui creates the retained nodes that later updates patch, in a form any backend (a browser, a native tree) can apply. The `dom-html` row is the like-for-like output comparison; the `warm` and `changeset` rows show what the component itself costs.
+Mounting is a different job from templ's string render, so it is compared with go-app's tree build and not claimed against templ. The `oneui-dom-html` row (mount, then serialise the reference document) is kept to show what a mount costs when the markup is wanted from it.
 
 **(b) Update one row: `BenchmarkUpdateOne`.** Change the text of row 500 of 1,000, alternating between two labels so each iteration is a real change.
 
 | Sub-benchmark | What is timed |
 |---|---|
 | `oneui-changeset`, `oneui-dom` | `NotifyRowsChanged` and `Commit`: the component recomputes its bindings, produces a change set holding only what changed and a sink (dropping or the reference document) applies it |
+| `oneui-html-rerender` | the whole list rendered again with `RenderHTML`: oneui's server-side re-render, the like-for-like row against templ's |
 | `templ` | the whole list re-rendered to a buffer: templ has no live update, so the honest comparison is a server-side re-render, whose output replaces the page or a fragment |
 | `goapp-rerender` | `Render()` and `app.HTMLString` of the whole list. **This is not go-app's update.** In a browser go-app diffs the new tree against the mounted one and patches the real DOM through `syscall/js`; that needs a wasm runtime and a browser and is out of reach for a native benchmark. The row shows what its render function costs |
 

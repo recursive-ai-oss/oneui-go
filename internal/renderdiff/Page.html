@@ -1,0 +1,29 @@
+<main class="page {Extra}" class:open="{Open}" class:wide="{Count > 2}" title="{Title}" hidden="{On}" data-n="{Count}" aria-label="{Extra}" style="margin: 0; color: red" style:color="{Color}" style:--n="{Count}">
+  <h1 id="t-{Count}">{Title}</h1>
+  <input bind:value="Title" disabled="{Open}">
+  <input type="checkbox" bind:checked="On">
+  <input bind:value="Count">
+  <input bind:value="Ratio">
+  <input bind:value="Big">
+  <br>
+  <template if="{Count == 0}">zero</template>
+  <template else-if="{Count == 1}"><b>one</b></template>
+  <template else-if="{Level > 1}">level {Level}</template>
+  <template else><i>many {Count} &amp; "more" &lt;</i></template>
+  <ul>
+    <template each="{Items}" item="it" index="i" key="{it.ID}">
+      <li class:done="{it.Done}" class:odd="{i % 2 == 1}" data-id="{it.ID}" title="{it.Title}">
+        {i}. {it.Title} <small>{it.Done}</small>
+        <template each="{it.Tags}" item="tag" key="{tag}"><em>{tag}</em></template>
+      </li>
+    </template>
+  </ul>
+  <template each="{Names}" item="n" key="{n}"><span>{n}</span></template>
+  <Card Title="{Title}" Level="{Count}" Mark="x">
+    <template slot="head">head {Title}</template>
+    <p>body {Count}</p>
+  </Card>
+  <Card Title="plain" />
+  <svg viewBox="0 0 10 10"><circle cx="{Count}" cy="5" r="2"></circle><g><rect x="1" y="1" width="2" height="2"></rect></g></svg>
+  <p>{Ratio} {Big} {On}</p>
+</main>
