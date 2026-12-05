@@ -4,3 +4,4 @@
 /examples/browser/main.wasm
 /examples/browser/wasm_exec.js
 /.cache/
+/.base/
