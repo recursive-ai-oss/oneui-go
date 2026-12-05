@@ -218,6 +218,13 @@ func (c *Context) hasQueries() bool { return c.queries != nil && !c.noQueries }
 // ---- recording ---------------------------------------------------------------
 
 func (c *Context) record(ch changeset.Change) {
+	if n := len(c.pending); n == cap(c.pending) {
+		// Double from a useful size: a long mount (a thousand rows) otherwise
+		// regrows the buffer in small steps and copies it each time.
+		grown := make([]changeset.Change, n, max(256, 2*n))
+		copy(grown, c.pending)
+		c.pending = grown
+	}
 	c.pending = append(c.pending, ch)
 	if c.depth == 0 && !c.flushing {
 		c.flush()
@@ -616,8 +623,9 @@ func (c *Context) send() {
 		return
 	}
 	c.seq++
-	c.buf = append(c.buf[:0], c.pending...)
-	c.pending = c.pending[:0]
+	// Swap the two buffers instead of copying: the sink may not keep the
+	// slice after Apply, and changes recorded during Apply go to the other one.
+	c.buf, c.pending = c.pending, c.buf[:0]
 	c.applying = true
 	err := c.sink.Apply(changeset.ChangeSet{Version: changeset.Version, Sequence: c.seq, Changes: c.buf})
 	c.applying = false

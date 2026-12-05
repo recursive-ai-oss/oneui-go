@@ -112,7 +112,7 @@ func (d *Document) tabbable(root *Node) []*Node {
 
 // TabbableNodes implements [changeset.Queries].
 func (d *Document) TabbableNodes(root changeset.NodeID) []changeset.NodeID {
-	r := d.nodes[root]
+	r := d.nodes.get(root)
 	if r == nil {
 		return nil
 	}
@@ -246,7 +246,7 @@ func (d *Document) deliver(n *Node, ev changeset.Event) (prevented bool) {
 	ev.Target = n.id
 	bubbles := ev.Bubbles()
 	for x := n; x != nil && x.id != changeset.Root; x = x.parent {
-		if d.nodes[x.id] != x {
+		if d.nodes.get(x.id) != x {
 			break // removed by an earlier handler
 		}
 		if x.Listens(ev.Type) {
@@ -519,7 +519,7 @@ func (d *Document) pressOn(n *Node, key string, mods changeset.Modifiers) {
 		return
 	}
 	upPrevented := d.fire(n, changeset.Event{Type: "keyup", Key: key, Modifiers: mods})
-	if key == " " && !prevented && !upPrevented && d.nodes[n.id] == n {
+	if key == " " && !prevented && !upPrevented && d.nodes.get(n.id) == n {
 		t, _ := n.attrs.get("type")
 		t = strings.ToLower(t)
 		if n.tag == "button" || isButtonInput(n) || (n.tag == "input" && (t == "checkbox" || t == "radio")) {

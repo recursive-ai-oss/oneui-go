@@ -443,6 +443,20 @@ func (r *Rows[K, R]) Row(i int) R { return r.rows[i] }
 // Sync makes the rows match keys. A duplicate key returns [ErrDuplicateKey]
 // and changes nothing.
 func (r *Rows[K, R]) Sync(keys []K) error {
+	if len(keys) == len(r.keys) {
+		same := true
+		for i, k := range keys {
+			if k != r.keys[i] {
+				same = false
+				break
+			}
+		}
+		if same {
+			// The keys already held are distinct, so there is nothing to
+			// reconcile.
+			return nil
+		}
+	}
 	newPos := make(map[K]int, len(keys))
 	for i, k := range keys {
 		if _, dup := newPos[k]; dup {

@@ -21,7 +21,8 @@ var (
 // Document is a reference document. The zero value is not usable; call [New].
 type Document struct {
 	root   *Node
-	nodes  map[changeset.NodeID]*Node
+	nodes  nodeMap
+	slab   []Node
 	maxID  changeset.NodeID
 	seq    uint64
 	sheets []sheet
@@ -58,12 +59,12 @@ func WithMaxCommits(n int) Option { return func(d *Document) { d.maxCommits = n 
 
 // New returns an empty document holding only the root container.
 func New(opts ...Option) *Document {
-	d := &Document{nodes: map[changeset.NodeID]*Node{}, maxCommits: 4096}
+	d := &Document{maxCommits: 4096}
 	for _, o := range opts {
 		o(d)
 	}
 	d.root = &Node{id: changeset.Root, tag: "#root", doc: d}
-	d.nodes[changeset.Root] = d.root
+	d.nodes.put(changeset.Root, d.root)
 	d.maxID = changeset.Root
 	return d
 }
@@ -77,7 +78,7 @@ func (d *Document) SetDispatcher(x changeset.Dispatcher) { d.dispatcher = x }
 func (d *Document) Root() *Node { return d.root }
 
 // Node returns the node with the given id, or nil.
-func (d *Document) Node(id changeset.NodeID) *Node { return d.nodes[id] }
+func (d *Document) Node(id changeset.NodeID) *Node { return d.nodes.get(id) }
 
 // NodeAt returns the node at a path of child indexes from the root, or nil.
 func (d *Document) NodeAt(path []int) *Node {
@@ -92,7 +93,7 @@ func (d *Document) NodeAt(path []int) *Node {
 }
 
 // Len returns the number of nodes, the root included.
-func (d *Document) Len() int { return len(d.nodes) }
+func (d *Document) Len() int { return d.nodes.len() }
 
 // StyleSheets returns the CSS text of every style sheet added, in order of
 // addition.
@@ -123,7 +124,7 @@ func (d *Document) fail(cs changeset.ChangeSet, i int, format string, a ...any) 
 }
 
 func (d *Document) get(cs changeset.ChangeSet, i int, id changeset.NodeID) (*Node, error) {
-	n := d.nodes[id]
+	n := d.nodes.get(id)
 	if n == nil {
 		return nil, d.fail(cs, i, "unknown node %d", id)
 	}
@@ -181,7 +182,14 @@ func (d *Document) applyOne(cs changeset.ChangeSet, i int, focus *[]*Node) error
 		if c.Node <= d.maxID {
 			return d.fail(cs, i, "id %d reused or out of order (last %d)", c.Node, d.maxID)
 		}
-		n := &Node{id: c.Node, doc: d}
+		// Nodes come from small slabs: a mount creates thousands, and one
+		// allocation per 32 is cheaper than one each.
+		if len(d.slab) == 0 {
+			d.slab = make([]Node, 32)
+		}
+		n := &d.slab[0]
+		d.slab = d.slab[1:]
+		n.id, n.doc = c.Node, d
 		switch c.Kind {
 		case changeset.CreateText:
 			n.data = c.Value
@@ -200,7 +208,7 @@ func (d *Document) applyOne(cs changeset.ChangeSet, i int, focus *[]*Node) error
 			n.tag, n.ns = c.Name, c.Value
 		}
 		d.maxID = c.Node
-		d.nodes[c.Node] = n
+		d.nodes.put(c.Node, n)
 	case changeset.Insert, changeset.Move:
 		return d.insert(cs, i, c)
 	case changeset.Remove:
@@ -358,7 +366,7 @@ func (d *Document) drop(n *Node) {
 		if d.active == x {
 			d.active = nil // removing the focused element raises no event
 		}
-		delete(d.nodes, x.id)
+		d.nodes.del(x.id)
 	}
 }
 
