@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.1
+
+### Fixed
+
+- Form submission in the reference document. A click on a submit button (a `button` of type `submit` or with no type or an unknown one, an `input` of type `submit` or `image`) now submits its form owner: the form's `submit` event is raised, bubbles, and can be cancelled, as in the HTML Standard. The form owner follows the `form` attribute; disabled controls and fieldsets, `type=button` and `type=reset` never submit; a `required` control without a value blocks submission (its `invalid` event is raised and it takes focus) unless the submitter has `formnovalidate` or the form has `novalidate`. Enter in a text-like field submits implicitly: through a click on the form's first submit button, or directly when the form has at most one such field and no submit button. Enter or Space on a focused submit button, and a click on a label for one, submit too. The click and the submit run as one user action, so they commit as one change set. `invalid` is now reported as an event that does not bubble (`changeset.BubblesNot`).
+- Browser backend: forms submit natively, so handlers see the browser's own `submit` event once; the bridge cancels the submission's navigation for a form with no `action`, so a form with `on:submit` no longer reloads the page.
+
+### Added
+
+- `oneuitest.Page.Press(selector, key)`.
+
 ## 1.0.0 — 2026-12-05
 
 The API as it stands for 1.0.

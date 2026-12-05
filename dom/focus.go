@@ -292,7 +292,10 @@ func (n *Node) Dispatch(ev changeset.Event) (prevented bool) { return n.doc.fire
 // takes focus; a click event goes out; unless a listener prevented it, a
 // checkbox toggles, a radio button is selected (and its group's others
 // cleared), each followed by input and change events, and a label focuses and
-// clicks its control. A disabled control ignores the click entirely.
+// clicks its control. A click that was not prevented on a submit button (a
+// button of type submit or no type, an input of type submit or image) submits
+// the button's form owner: the form is validated, and a submit event follows
+// at the form. A disabled control ignores the click entirely.
 func (d *Document) Click(selector string) error {
 	n, err := d.Query(selector)
 	if err != nil {
@@ -320,8 +323,14 @@ func (n *Node) Click() {
 	d.activate(n)
 }
 
-// activate sends a click and runs its default action.
+// activate sends a click and runs its default action. The click, a submit it
+// causes and what the handlers change are one user action, so they go out as
+// one change set.
 func (d *Document) activate(n *Node) {
+	d.inBatch(func() { d.activateNow(n) })
+}
+
+func (d *Document) activateNow(n *Node) {
 	if d.fire(n, changeset.Event{Type: "click"}) {
 		return
 	}
@@ -329,11 +338,17 @@ func (d *Document) activate(n *Node) {
 	// for a label, the control it labels.
 	if n.tag == "input" {
 		d.toggle(n)
+		d.submitFrom(n)
 		return
 	}
 	for x := n; x != nil && x.id != changeset.Root; x = x.parent {
 		switch x.tag {
-		case "button", "a", "select", "textarea":
+		case "button":
+			// A click anywhere inside a button activates the button
+			// (HTML 4.10.6: a submit button submits its form owner).
+			d.submitFrom(x)
+			return
+		case "a", "select", "textarea":
 			return // interactive content: no label activation through it
 		case "label":
 			if c := d.labelControl(x); c != nil && c != n && !isDisabled(c) {
@@ -467,7 +482,8 @@ func (n *Node) Input(value string, change bool) {
 // "Tab", " ", "a"). It goes to the focused element, or to nothing when none
 // has focus. Unless a keydown listener prevents it: Tab moves focus along the
 // tab order (Shift+Tab backwards, wrapping, tabindex="-1" skipped); Enter
-// clicks a button, a button-type input or a link with href; Space clicks a
+// clicks a button, a button-type input or a link with href, and in a text-like
+// field submits the form implicitly (HTML 4.10.21.2); Space clicks a
 // button, a button-type input, a checkbox or a radio button when the key is
 // released (and keyup is not prevented).
 func (d *Document) Press(key string, mods changeset.Modifiers) {
@@ -498,6 +514,10 @@ func isButtonInput(n *Node) bool {
 }
 
 func (d *Document) pressOn(n *Node, key string, mods changeset.Modifiers) {
+	d.inBatch(func() { d.pressNow(n, key, mods) })
+}
+
+func (d *Document) pressNow(n *Node, key string, mods changeset.Modifiers) {
 	down := changeset.Event{Type: "keydown", Key: key, Modifiers: mods}
 	prevented := false
 	if n != nil {
@@ -510,6 +530,9 @@ func (d *Document) pressOn(n *Node, key string, mods changeset.Modifiers) {
 		case key == "Enter" && n != nil:
 			if n.tag == "button" || isButtonInput(n) {
 				d.activate(n)
+			} else if isImplicitSubmissionField(n) {
+				// HTML 4.10.21.2: Enter in a text-like field submits implicitly.
+				d.implicitSubmit(n)
 			} else if _, ok := n.attrs.get("href"); ok && n.tag == "a" {
 				d.activate(n)
 			}

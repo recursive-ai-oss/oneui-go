@@ -44,13 +44,13 @@ type Event struct {
 }
 
 // Bubbles reports whether events of this type bubble, per the UI Events
-// specification: focus and blur do not; focusin, focusout and everything else
+// specification: focus, blur and invalid do not; focusin, focusout and everything else
 // this protocol carries do.
 func (e *Event) Bubbles() bool { return !BubblesNot(e.Type) }
 
 // BubblesNot reports whether DOM event type typ is one that does not bubble
-// (focus and blur).
-func BubblesNot(typ string) bool { return typ == "focus" || typ == "blur" }
+// (focus, blur and invalid).
+func BubblesNot(typ string) bool { return typ == "focus" || typ == "blur" || typ == "invalid" }
 
 // StopPropagation stops the event from reaching listeners on nodes further up
 // its path. Listeners on the current node still run.
