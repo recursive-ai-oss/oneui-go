@@ -13,6 +13,21 @@
 // ([ChangeSet.AppendBinary], [DecodeBinary]). Both decoders treat their input
 // as untrusted: sizes, counts and string lengths are bounded by [Limits] and a
 // malformed input is an error wrapping [ErrMalformed], never a panic.
+//
+// # Concurrency
+//
+// The encoders and decoders keep no state and may be used from many goroutines
+// at once. A [ChangeSet] is a plain value: share it read-only or copy it. A
+// [Sink] is single-goroutine unless its documentation says otherwise.
+//
+// # Writing a change set by hand
+//
+// Build the changes with the New constructors, one per kind:
+//
+//	cs := changeset.ChangeSet{Version: changeset.Version, Sequence: 1, Changes: []changeset.Change{
+//		changeset.NewCreateElement(2, "p"),
+//		changeset.NewSetText(3, "hi"),
+//	}}
 package changeset
 
 import (
@@ -31,7 +46,8 @@ const Version = 3
 // inserted into it.
 const Root NodeID = 1
 
-// FirstID is the first id a producer allocates.
+// FirstID is the first id a producer allocates, 2: 0 means "none" and 1 is
+// [Root], which the sink owns.
 const FirstID NodeID = 2
 
 // SVGNamespace is the namespace URI [CreateElementNS] carries for elements
@@ -203,7 +219,9 @@ type Change struct {
 	Value  string
 }
 
-// Behavior returns Other as a scroll behavior, for the scroll kinds.
+// Behavior returns Other as a typed scroll behavior, for the scroll kinds. The
+// constructors [NewScrollIntoView], [NewScrollTo] and [NewScrollBy] set it from
+// a [ScrollBehavior]; Other holds it because the wire form has no extra field.
 func (c Change) Behavior() ScrollBehavior { return ScrollBehavior(c.Other) }
 
 // ChangeSet is the changes of one batch. A sink applies the set atomically.

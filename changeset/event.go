@@ -67,7 +67,7 @@ func (e *Event) PreventDefault() { e.prevented = true }
 func (e *Event) DefaultPrevented() bool { return e.prevented }
 
 // Rect is a box in CSS pixels, viewport coordinates (CSSOM View's DOMRect).
-type Rect struct{ X, Y, Width, Height float64 }
+type Rect struct{ X, Y, W, H float64 }
 
 // Left returns the x of the left edge.
 func (r Rect) Left() float64 { return r.X }
@@ -76,13 +76,13 @@ func (r Rect) Left() float64 { return r.X }
 func (r Rect) Top() float64 { return r.Y }
 
 // Right returns the x of the right edge.
-func (r Rect) Right() float64 { return r.X + r.Width }
+func (r Rect) Right() float64 { return r.X + r.W }
 
 // Bottom returns the y of the bottom edge.
-func (r Rect) Bottom() float64 { return r.Y + r.Height }
+func (r Rect) Bottom() float64 { return r.Y + r.H }
 
 // Size is a width and height in CSS pixels.
-type Size struct{ Width, Height float64 }
+type Size struct{ W, H float64 }
 
 // ScrollMetrics are an element's scroll offsets and extents (CSSOM View).
 type ScrollMetrics struct {

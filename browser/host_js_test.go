@@ -289,13 +289,13 @@ func TestQueries(t *testing.T) {
 	if ok, err := ctx.Contains(oneui.Root, a); err != nil || !ok {
 		t.Errorf("contains: %v %v", ok, err)
 	}
-	if r, ok, err := ctx.Rect(a); err != nil || !ok || r.Width <= 0 {
+	if r, ok, err := ctx.Rect(a); err != nil || !ok || r.W <= 0 {
 		t.Errorf("rect %v %v %v", r, ok, err)
 	}
 	if _, ok, _ := ctx.Rect(hid); ok {
 		t.Error("an undisplayed element has a box")
 	}
-	if v, err := ctx.ViewportSize(); err != nil || v.Width <= 0 || v.Height <= 0 {
+	if v, err := ctx.ViewportSize(); err != nil || v.W <= 0 || v.H <= 0 {
 		t.Errorf("viewport %v %v", v, err)
 	}
 	if m, ok, err := ctx.ScrollMetrics(a); err != nil || !ok || m.ClientWidth <= 0 {

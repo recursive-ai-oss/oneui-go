@@ -24,6 +24,22 @@
 //	tree.Update()
 //	list := tree.Frame()
 //
+// # Errors in chains
+//
+// The chained setters on [Element] and [Style] return the receiver so calls
+// can be strung together. A setter given a value it rejects (a negative
+// width, a malformed length) leaves the property alone and records the first
+// problem; [Element.Err] and [Style.Err] return it, like the sticky error of
+// bufio.Writer. Check it once after building. The doc comment of each setter
+// says what it rejects.
+//
+// # Parsing names
+//
+// The Parse functions (ParseLength, ParseEasing, ParseDisplayMode and the
+// other enums) turn the names a style sheet or a data file uses into values;
+// each accepts the names its type's String method returns, ignoring case.
+// They are for tools that read styles from text.
+//
 // Lengths are CSS pixels ([Px]), percentages of the parent ([Percent]) or
 // scale-aware units ([Units]) that follow the viewport scale. All numbers are
 // float64.

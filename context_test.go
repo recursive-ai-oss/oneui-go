@@ -243,7 +243,7 @@ func TestQueriesCommitFirstAndGuardReentrancy(t *testing.T) {
 	d, ctx := newDoc(t)
 	c := &counter{}
 	_ = ctx.Mount(c)
-	if err := d.SetBox("button", changeset.Rect{X: 1, Y: 2, Width: 3, Height: 4}); err != nil {
+	if err := d.SetBox("button", changeset.Rect{X: 1, Y: 2, W: 3, H: 4}); err != nil {
 		t.Fatal(err)
 	}
 	var seenInBatch string
@@ -289,7 +289,7 @@ func TestCommitFromAfterCommitCallback(t *testing.T) {
 	d, ctx := newDoc(t)
 	c := &counter{}
 	_ = ctx.Mount(c)
-	_ = d.SetBox("button", changeset.Rect{Width: 7})
+	_ = d.SetBox("button", changeset.Rect{W: 7})
 	var rect changeset.Rect
 	var err error
 	ctx.AfterCommit(func() {
@@ -297,7 +297,7 @@ func TestCommitFromAfterCommitCallback(t *testing.T) {
 		rect, _, err = ctx.Rect(2)
 	})
 	ctx.Batch(func() {})
-	if err != nil || rect.Width != 7 || !strings.Contains(d.HTML(), "Clicked 1") {
+	if err != nil || rect.W != 7 || !strings.Contains(d.HTML(), "Clicked 1") {
 		t.Fatalf("%v %+v %s", err, rect, d.HTML())
 	}
 }
@@ -708,11 +708,11 @@ func BenchmarkDispatchClick(b *testing.B) {
 	d, ctx := newDoc(b)
 	c := &counter{}
 	_ = ctx.Mount(c)
-	btn, _ := d.Require("button")
+	btn, _ := d.Query("button")
 	b.ReportAllocs()
 	i := 0
 	for b.Loop() {
-		d.ClickNode(btn)
+		btn.Click()
 		i++
 		if i%1000 == 0 {
 			d.ClearCommits()

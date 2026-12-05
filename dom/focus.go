@@ -1,6 +1,7 @@
 package dom
 
 import (
+	"errors"
 	"sort"
 	"strconv"
 	"strings"
@@ -137,10 +138,13 @@ func (d *Document) Active() *Node { return d.active }
 // element. A selector matching nothing answers false.
 func (d *Document) IsFocused(selector string) (bool, error) {
 	n, err := d.Query(selector)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
-	return n != nil && n == d.active, nil
+	return n == d.active, nil
 }
 
 func (d *Document) focusNode(n *Node) {
@@ -175,7 +179,7 @@ func (d *Document) blurNode(n *Node) {
 // focusin to listeners. It returns an error wrapping [ErrNotFound] when
 // nothing matches.
 func (d *Document) Focus(selector string) error {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return err
 	}
@@ -186,7 +190,7 @@ func (d *Document) Focus(selector string) error {
 
 // Blur removes focus from the first element matching selector if it has it.
 func (d *Document) Blur(selector string) error {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return err
 	}
@@ -270,15 +274,15 @@ func (d *Document) fire(n *Node, ev changeset.Event) (prevented bool) {
 // ancestors, to each listener of that type, as a sink would. It returns
 // whether a listener called PreventDefault. It runs no default action.
 func (d *Document) Dispatch(selector string, ev changeset.Event) (prevented bool, err error) {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return false, err
 	}
 	return d.fire(n, ev), nil
 }
 
-// DispatchTo is [Document.Dispatch] for a node already in hand.
-func (d *Document) DispatchTo(n *Node, ev changeset.Event) (prevented bool) { return d.fire(n, ev) }
+// Dispatch is [Document.Dispatch] for a node already in hand.
+func (n *Node) Dispatch(ev changeset.Event) (prevented bool) { return n.doc.fire(n, ev) }
 
 // Click does what a click on the first element matching selector does in a
 // browser, minus pointer geometry: the nearest focusable ancestor-or-self
@@ -287,16 +291,17 @@ func (d *Document) DispatchTo(n *Node, ev changeset.Event) (prevented bool) { re
 // cleared), each followed by input and change events, and a label focuses and
 // clicks its control. A disabled control ignores the click entirely.
 func (d *Document) Click(selector string) error {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return err
 	}
-	d.ClickNode(n)
+	n.Click()
 	return nil
 }
 
-// ClickNode is [Document.Click] for a node already in hand.
-func (d *Document) ClickNode(n *Node) {
+// Click is [Document.Click] for a node already in hand.
+func (n *Node) Click() {
+	d := n.doc
 	for x := n; x != nil; x = x.parent {
 		if isFormControl(x) && isDisabled(x) {
 			return
@@ -437,16 +442,17 @@ func (d *Document) labelControl(l *Node) *Node {
 // carrying the value and, when change is true, a change event. It returns an
 // error wrapping [ErrNotFound] when nothing matches.
 func (d *Document) Input(selector, value string, change bool) error {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return err
 	}
-	d.InputNode(n, value, change)
+	n.Input(value, change)
 	return nil
 }
 
-// InputNode is [Document.Input] for a node already in hand.
-func (d *Document) InputNode(n *Node, value string, change bool) {
+// Input is [Document.Input] for a node already in hand.
+func (n *Node) Input(value string, change bool) {
+	d := n.doc
 	n.props.set("value", value)
 	d.fire(n, changeset.Event{Type: "input", Value: value})
 	if change {
@@ -468,7 +474,7 @@ func (d *Document) Press(key string, mods changeset.Modifiers) {
 // PressOn is [Document.Press] aimed at the first element matching selector,
 // focused or not.
 func (d *Document) PressOn(selector, key string, mods changeset.Modifiers) error {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return err
 	}

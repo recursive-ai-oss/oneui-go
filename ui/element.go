@@ -435,12 +435,12 @@ func (e *Element) TrapFocus(on bool) *Element { e.trapsFocus = on; return e }
 // TrapsFocus reports whether the element traps focus.
 func (e *Element) TrapsFocus() bool { return e.trapsFocus }
 
-// AcceptsText marks the element as a text field: while it has focus the
+// SetAcceptsText marks the element as a text field: while it has focus the
 // tree reports it as the text input target.
-func (e *Element) AcceptsText(on bool) *Element { e.acceptsTxt = on; return e }
+func (e *Element) SetAcceptsText(on bool) *Element { e.acceptsTxt = on; return e }
 
-// IsAcceptsText returns the text-field flag.
-func (e *Element) IsAcceptsText() bool { return e.acceptsTxt }
+// AcceptsText returns the text-field flag set by [Element.SetAcceptsText].
+func (e *Element) AcceptsText() bool { return e.acceptsTxt }
 
 // SetCaretArea supplies the caret rectangle in screen coordinates for the
 // input method while this element is the text target.

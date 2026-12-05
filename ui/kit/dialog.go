@@ -22,8 +22,11 @@ type DialogView struct {
 
 // Dialog returns a dialog with a title and a body (kind "Dialog"). Add
 // buttons with [DialogView.AddButton], which appear in the row
-// "<id>/buttons". onCancel (which may be nil) runs when Escape closes it.
-func Dialog(title string, body *ui.Element, id string, onCancel func()) *DialogView {
+// "<id>/buttons". Options read: [ID] and [OnCancel], whose function (which may
+// be nil) runs when Escape closes the dialog.
+func Dialog(title string, body *ui.Element, opt ...Option) *DialogView {
+	o := newOptions(opt)
+	id, onCancel := o.id, o.onCancel
 	d := &DialogView{id: id, onCancel: onCancel}
 	d.root = ui.NewElement("Dialog").SetRole("dialog").SetVisible(false)
 	if id != "" {
@@ -78,7 +81,7 @@ func (d *DialogView) AddButton(text string, onClick func(), kind ButtonKind, isD
 		if onClick != nil {
 			onClick()
 		}
-	}, bid, kind)
+	}, ID(bid), Kind(kind))
 	if isDefault {
 		d.defaultBtn = b
 	}
@@ -155,11 +158,21 @@ func firstFocusable(e *ui.Element) *ui.Element {
 
 // ConfirmDialog returns a dialog with a message and a cancel and a confirm
 // button ("<id>/buttons/0" and "<id>/buttons/1"). Confirming calls
-// onConfirm, cancelling (the button or Escape) calls onCancel; either may be
-// nil. With danger the confirm button is styled as dangerous and the cancel
-// button takes focus first.
-func ConfirmDialog(title, message string, onConfirm, onCancel func(), confirmText, cancelText, id string, danger bool) *DialogView {
-	d := Dialog(title, ui.Label(message), id, onCancel)
+// onConfirm (which may be nil); cancelling (the button or Escape) calls the
+// [OnCancel] function. Options read: [ID], [OnCancel], [ConfirmText] ("OK"
+// by default), [CancelText] ("Cancel") and [Danger], which styles the confirm
+// button as dangerous and makes the cancel button take focus first.
+func ConfirmDialog(title, message string, onConfirm func(), opt ...Option) *DialogView {
+	o := newOptions(opt)
+	confirmText, cancelText := "OK", "Cancel"
+	if o.hasConfirmTx {
+		confirmText = o.confirmText
+	}
+	if o.hasCancelTx {
+		cancelText = o.cancelText
+	}
+	danger, onCancel := o.danger, o.onCancel
+	d := Dialog(title, ui.Label(message), opt...)
 	d.AddButton(cancelText, onCancel, ButtonNormal, danger, "")
 	kind := ButtonPrimary
 	if danger {

@@ -69,8 +69,10 @@ func (d *Document) QueryAll(selector string) ([]*Node, error) {
 	return out, nil
 }
 
-// Query returns the first element matching the selector in document order, or
-// nil when none does. The error is a *[SelectorError] for a bad selector.
+// Query returns the first element matching the selector in document order. It
+// returns an error wrapping [ErrNotFound] when none does and a *[SelectorError]
+// (wrapping [ErrSelector]) for a bad selector. To ask whether there is a match
+// without an error, test errors.Is(err, ErrNotFound) or use [Document.QueryAll].
 func (d *Document) Query(selector string) (*Node, error) {
 	s, err := d.compile(selector)
 	if err != nil {
@@ -82,26 +84,13 @@ func (d *Document) Query(selector string) (*Node, error) {
 			return n, nil
 		}
 	}
-	return nil, nil
-}
-
-// Require is [Document.Query] for an element that must exist: it returns an
-// error wrapping [ErrNotFound] when nothing matches.
-func (d *Document) Require(selector string) (*Node, error) {
-	n, err := d.Query(selector)
-	if err != nil {
-		return nil, err
-	}
-	if n == nil {
-		return nil, &notFound{selector}
-	}
-	return n, nil
+	return nil, &notFound{selector}
 }
 
 // Text returns the text content of the first element matching selector, or an
 // error wrapping [ErrNotFound].
 func (d *Document) Text(selector string) (string, error) {
-	n, err := d.Require(selector)
+	n, err := d.Query(selector)
 	if err != nil {
 		return "", err
 	}

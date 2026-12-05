@@ -189,13 +189,13 @@ func (h *Host) BoundingClientRect(n changeset.NodeID) (changeset.Rect, bool) {
 	if v.IsNull() {
 		return changeset.Rect{}, false
 	}
-	return changeset.Rect{X: v.Index(0).Float(), Y: v.Index(1).Float(), Width: v.Index(2).Float(), Height: v.Index(3).Float()}, true
+	return changeset.Rect{X: v.Index(0).Float(), Y: v.Index(1).Float(), W: v.Index(2).Float(), H: v.Index(3).Float()}, true
 }
 
 // ViewportSize implements [changeset.Queries]: innerWidth and innerHeight.
 func (h *Host) ViewportSize() changeset.Size {
 	v := h.h.Call("viewport")
-	return changeset.Size{Width: v.Index(0).Float(), Height: v.Index(1).Float()}
+	return changeset.Size{W: v.Index(0).Float(), H: v.Index(1).Float()}
 }
 
 // ScrollMetrics implements [changeset.Queries] with the element's scroll and
