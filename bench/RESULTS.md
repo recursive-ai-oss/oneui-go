@@ -173,9 +173,22 @@ geomean                                           ¹
 
 ## Fuzz
 
-Targets run with `bench/fuzz.sh`, 4 workers each, on 4-core heavy leases. 0 crashers in any. `FuzzRenderHTML` is a differential target: random text, class and style inputs through `RenderHTML` against a mount (after the normalisation in `internal/htmlnorm`).
+Each target ran 5 minutes with 4 workers (`bench/fuzz.sh 5m`), two targets one after the other per 4-core heavy lease, on commit `54e6eb2`. 0 crashers in any: no new file appeared under a `testdata/fuzz` directory and no log held a failure. The exec count is the last figure the fuzzer printed (it prints it only when it finds something new, so it is a lower bound of the total); new corpus entries are the "new interesting" count of the run. `FuzzRenderHTML` is a differential target: random text, class and style inputs through `RenderHTML` against a mount (after the normalisation in `internal/htmlnorm`). `FuzzGraphemeBreaks` checks structural properties of the cluster breaker.
 
-| Job | Targets | Time each |
-|---|---|---|
-| `j_94m8jfg2ng` | FuzzParse, FuzzParseCSS, FuzzDecodeBinary, FuzzDecodeJSON | 90 s |
-| `j_k1b86kb7qf` | FuzzCompile, FuzzApply, FuzzDecodeEvent, FuzzStyleSheetRule, FuzzParseLength, FuzzParseEasing, FuzzHex, FuzzGraphemeBreaks, FuzzRenderHTML | 48 s |
+| Target | Job | Duration | Workers | Execs (last line) | New corpus entries | Crashers |
+|---|---|---:|---:|---:|---:|---:|
+| FuzzParse | `j_646v0ata98` | 5 m | 4 | 36,679,666 | 357 | 0 |
+| FuzzParseCSS | `j_646v0ata98` | 5 m | 4 | 20,101,996 | 400 | 0 |
+| FuzzDecodeBinary | `j_6rhbasw5p3` | 5 m | 4 | 57,203,809 | 84 | 0 |
+| FuzzDecodeJSON | `j_6rhbasw5p3` | 5 m | 4 | 44,127,154 | 371 | 0 |
+| FuzzDecodeEvent | `j_n1257768td` | 5 m | 4 | 37,627,327 | 392 | 0 |
+| FuzzCompile | `j_n1257768td` | 5 m | 4 | 37,178,009 | 609 | 0 |
+| FuzzApply | `j_tpj2493dct` | 5 m | 4 | 39,012,222 | 380 | 0 |
+| FuzzRenderHTML | `j_tpj2493dct` | 5 m | 4 | 2,522,071 | 180 | 0 |
+| FuzzStyleSheetRule | `j_m3mvcm9kdy` | 5 m | 4 | 19,394,273 | 425 | 0 |
+| FuzzParseLength | `j_m3mvcm9kdy` | 5 m | 4 | 37,385,526 | 43 | 0 |
+| FuzzParseEasing | `j_c14cqrrj25` | 5 m | 4 | 35,301,793 | 324 | 0 |
+| FuzzHex | `j_c14cqrrj25` | 5 m | 4 | 36,043,119 | 176 | 0 |
+| FuzzGraphemeBreaks | `j_k16a0hsec7` | 5 m | 4 | 229,054 | 202 | 0 |
+
+Earlier short runs (90 s and 48 s per target, jobs `j_94m8jfg2ng` and `j_k1b86kb7qf`) also found nothing.
