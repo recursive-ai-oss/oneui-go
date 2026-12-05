@@ -15,8 +15,16 @@ import (
 // lists, and the pseudo-classes :first-child :last-child :only-child
 // :first-of-type :last-of-type :only-of-type :nth-child() :nth-last-child()
 // :nth-of-type() :nth-last-of-type() :empty :checked :disabled :enabled :focus
-// :not() :is() and :where(). Pseudo-elements and anything else are syntax
-// errors.
+// :not() :is() and :where(). The pseudo-elements ::before, ::after,
+// ::first-line, ::first-letter, ::marker, ::placeholder, ::selection and
+// ::backdrop are valid at the top level of a selector and match no element, as
+// in a browser's querySelectorAll (Selectors Level 4 section 3.6). Anything
+// else is a syntax error.
+//
+// An attribute selector still open at the end of the input is closed there
+// (CSS Syntax Level 3 section 5.4.8), so "[a" means "[a]". An unquoted
+// attribute value must be an identifier (Selectors Level 4 section 6.1), so
+// "[n=1]" is an error and "[n='1']" is not.
 //
 // Type selectors match HTML elements case-insensitively and SVG elements
 // case-sensitively, as in a browser's document.
@@ -65,6 +73,7 @@ const (
 	sFocus
 	sNot
 	sIs
+	sPseudoElement
 )
 
 // SelectorError is a selector syntax error. It wraps [ErrSelector].
@@ -223,8 +232,14 @@ func (p *selParser) compound(i int) (compound, int, error) {
 		c = append(c, simple{kind: sType, name: name})
 		i = j
 	}
+	pe := false
 loop:
 	for i < len(s) {
+		if pe && (s[i] == '#' || s[i] == '.' || s[i] == '[') {
+			// Selectors 4 section 3.6: only user-action and similar pseudo-classes
+			// may follow a pseudo-element.
+			return nil, 0, p.err(i, "nothing but a pseudo-class may follow a pseudo-element")
+		}
 		switch s[i] {
 		case '#', '.':
 			name, j, ok := p.ident(i + 1)
@@ -249,6 +264,10 @@ loop:
 			if err != nil {
 				return nil, 0, err
 			}
+			if pe && ps.kind == sPseudoElement {
+				return nil, 0, p.err(i, "only one pseudo-element is allowed")
+			}
+			pe = pe || ps.kind == sPseudoElement
 			c = append(c, ps)
 			i = j
 		default:
@@ -272,7 +291,7 @@ func (p *selParser) attr(i int) (simple, int, error) {
 	a := simple{kind: sAttr, name: name}
 	i = p.skip(j)
 	if i >= len(s) {
-		return simple{}, 0, p.err(open, "unclosed attribute selector")
+		return a, i, nil // closed at the end of the input
 	}
 	if s[i] == ']' {
 		return a, i + 1, nil
@@ -296,7 +315,7 @@ func (p *selParser) attr(i int) (simple, int, error) {
 		i++
 		for {
 			if i >= len(s) {
-				return simple{}, 0, p.err(open, "unclosed string")
+				break // CSS Syntax 3 section 4.3.5: a string ends at the end of the input
 			}
 			if s[i] == q {
 				i++
@@ -310,14 +329,11 @@ func (p *selParser) attr(i int) (simple, int, error) {
 		}
 		a.val = sb.String()
 	} else {
-		j := i
-		for j < len(s) && !isSpace(s[j]) && s[j] != ']' {
-			j++
+		v, j, ok := p.ident(i)
+		if !ok {
+			return simple{}, 0, p.err(i, "attribute value must be an identifier or a string")
 		}
-		if j == i {
-			return simple{}, 0, p.err(i, "attribute value expected")
-		}
-		a.val = s[i:j]
+		a.val = v
 		i = j
 	}
 	i = p.skip(i)
@@ -325,7 +341,10 @@ func (p *selParser) attr(i int) (simple, int, error) {
 		a.ci = s[i] == 'i' || s[i] == 'I'
 		i = p.skip(i + 1)
 	}
-	if i >= len(s) || s[i] != ']' {
+	if i >= len(s) {
+		return a, i, nil // closed at the end of the input
+	}
+	if s[i] != ']' {
 		return simple{}, 0, p.err(i, "] expected")
 	}
 	return a, i + 1, nil
@@ -335,7 +354,14 @@ func (p *selParser) pseudo(i int) (simple, int, error) {
 	s := p.src
 	at := i
 	if strings.HasPrefix(s[i:], "::") {
-		return simple{}, 0, p.err(i, "pseudo-elements are not supported")
+		name, j, ok := p.ident(i + 2)
+		if !ok || !pseudoElements[strings.ToLower(name)] {
+			return simple{}, 0, p.err(i, "unknown pseudo-element")
+		}
+		if p.depth > 0 {
+			return simple{}, 0, p.err(i, "a pseudo-element is not allowed inside :not(), :is() or :where()")
+		}
+		return simple{kind: sPseudoElement}, j, nil
 	}
 	name, j, ok := p.ident(i + 1)
 	if !ok {
@@ -387,6 +413,11 @@ func (p *selParser) pseudo(i int) (simple, int, error) {
 	}
 	return simple{kind: k}, j, nil
 }
+
+// pseudoElements are the pseudo-elements a selector may name. They never match
+// an element in a DOM query.
+var pseudoElements = map[string]bool{"before": true, "after": true, "first-line": true, "first-letter": true,
+	"marker": true, "placeholder": true, "selection": true, "backdrop": true}
 
 // matchParen returns the index of the ')' closing the '(' at open, skipping
 // strings and escapes.

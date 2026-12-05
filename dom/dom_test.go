@@ -226,9 +226,43 @@ func TestSelectors(t *testing.T) {
 	}
 }
 
+// Selectors 4 section 6.1: `[n=1]` is invalid, `[n=one]` and `[n='1']` are not.
+// CSS Syntax 3 section 5.4.8: a block open at the end of the input is closed
+// there. Selectors 4 section 3.6: a pseudo-element is valid and matches nothing.
+func TestSelectorsFollowTheSpecs(t *testing.T) {
+	b := newBuilder(t)
+	root := b.el(1, "ul", "id", "r")
+	b.el(root, "li", "n", "1")
+	b.el(root, "li", "n", "one")
+	b.el(root, "li")
+	b.flush()
+	for sel, want := range map[string]int{
+		"[n]":            2,
+		"[n":             2,
+		"li[n":           2,
+		"[n=one]":        1,
+		"[n='1']":        1,
+		"[n='1":          1,
+		"[n=one i":       1,
+		"li::before":     0,
+		"li::AFTER":      0,
+		"li::marker, ul": 1,
+	} {
+		ns, err := b.d.QueryAll(sel)
+		if err != nil {
+			t.Errorf("%q: %v", sel, err)
+		} else if len(ns) != want {
+			t.Errorf("%q matched %d, want %d", sel, len(ns), want)
+		}
+	}
+	if _, err := b.d.QueryAll("[n=1]"); !errors.Is(err, ErrSelector) {
+		t.Errorf("[n=1]: err = %v, want ErrSelector", err)
+	}
+}
+
 func TestSelectorErrors(t *testing.T) {
 	d := New()
-	for _, sel := range []string{"", "  ", ">", "a >", "a,", ",a", "[", "[a", "[a=]", "[=a]", "[a!=b]", "a:nope", "a::before", ":nth-child(x)", ":nth-child()", ":not()", ":not(", "a b)", "1a",
+	for _, sel := range []string{"", "  ", ">", "a >", "a,", ",a", "[", "[a=]", "[=a]", "[a!=b]", "[n=1]", "[n=-]", "a:nope", "a::nope", "a::before::after", "a::before.x", ":not(::before)", ":is(a::before)", ":nth-child(x)", ":nth-child()", ":not()", ":not(", "a b)", "1a",
 		":nth-child(2n+)", ":nth-child(+ 2)", "a{", "[a=b c]", "a:is(", ":not(:not(:not(" + strings.Repeat("a", 3) + ")))))"} {
 		_, err := d.QueryAll(sel)
 		var se *SelectorError
