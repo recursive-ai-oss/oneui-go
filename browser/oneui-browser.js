@@ -76,6 +76,18 @@
       this.shadow = rootOf(root);
       this.focusAfter = 0;
       this.buf = new Uint8Array(4096);
+      // The browser submits natively (activation behaviour, implicit submission, validation), so
+      // handlers see the real submit event and nothing is submitted twice. Left alone, a form
+      // without an action would then navigate to the page's own URL and discard the component, which
+      // the reference document never does: so a submit that is not meant for a server is cancelled
+      // here, in the capture phase, before any handler (and whatever one does to propagation).
+      root.addEventListener('submit', (e) => {
+        const f = e.target;
+        if (f && f.nodeType === 1 && f.localName === 'form' && !f.hasAttribute('action') &&
+            !e.submitter?.hasAttribute('formaction') && (f.getAttribute('method') || '').toLowerCase() !== 'dialog') {
+          e.preventDefault();
+        }
+      }, true);
     }
 
     // buffer returns a byte array of at least n bytes for Go to fill, reused between calls.

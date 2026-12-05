@@ -81,6 +81,18 @@ func (p *Page) Type(selector, text string) {
 	p.commit()
 }
 
+// Press presses and releases key (a KeyboardEvent.key value such as "Enter")
+// on the first element matching the selector, with its default action: Enter
+// in a text field submits its form, as in a browser. It applies the result and
+// fails the test when nothing matches.
+func (p *Page) Press(selector, key string) {
+	p.tb.Helper()
+	if err := p.Doc.PressOn(selector, key, 0); err != nil {
+		p.tb.Fatalf("oneuitest: press %q on %q: %v", key, selector, err)
+	}
+	p.commit()
+}
+
 // Text returns the text content of the first element matching the selector.
 // It fails the test when nothing matches.
 func (p *Page) Text(selector string) string {
