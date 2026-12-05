@@ -1,9 +1,12 @@
-package gen
+package compiler
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
+	"go/scanner"
 	"go/token"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,7 +27,7 @@ const (
 	KSlice
 	KFunc   // func(): a callback ("action")
 	KRecord // a named struct declared in the package
-	KRef    // oneui.Ref, the reference to an element
+	KRef    // oneui.ElementRef, the reference to an element
 	KAny    // the event payload and other values the checker lets through
 	KVoid   // a call that returns nothing
 )
@@ -78,7 +81,7 @@ func (t *Type) String() string {
 	case KRecord:
 		return t.Name
 	case KRef:
-		return "oneui.Ref"
+		return "oneui.ElementRef"
 	}
 	return "any"
 }
@@ -200,7 +203,7 @@ func loadPackage(dir, importPath string, files map[string]string) (*Package, err
 	for _, n := range names {
 		f, err := parser.ParseFile(fset, n, files[n], parser.SkipObjectResolution)
 		if err != nil {
-			return nil, err
+			return nil, goSyntaxError(dir, n, err)
 		}
 		pkg.Files = append(pkg.Files, n)
 		if pkg.Name == "" {
@@ -505,4 +508,15 @@ func tagValue(tag, key string) string {
 		tag = rest[j+1:]
 	}
 	return ""
+}
+
+// goSyntaxError turns the first error of a Go parse into a diagnostic with a
+// real position and no OUI id, so tools can show it where it happened.
+func goSyntaxError(dir, name string, err error) error {
+	d := &Diagnostic{File: path.Join(dir, name), Msg: err.Error()}
+	var list scanner.ErrorList
+	if errors.As(err, &list) && len(list) > 0 {
+		d.Line, d.Col, d.Msg = list[0].Pos.Line, list[0].Pos.Column, list[0].Msg
+	}
+	return d
 }

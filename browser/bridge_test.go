@@ -57,8 +57,8 @@ func TestDecodeEvent(t *testing.T) {
 // The script's tables must agree with the protocol package: kind numbers, and which fields each
 // kind carries on the wire. A drift would corrupt every set.
 func TestGlueMatchesProtocol(t *testing.T) {
-	kinds := regexp.MustCompile(`(?s)const KIND = \{(.*?)\};`).FindStringSubmatch(browser.Glue)
-	fields := regexp.MustCompile(`(?s)const FIELDS = \[(.*?)\];`).FindStringSubmatch(browser.Glue)
+	kinds := regexp.MustCompile(`(?s)const KIND = \{(.*?)\};`).FindStringSubmatch(browser.Glue())
+	fields := regexp.MustCompile(`(?s)const FIELDS = \[(.*?)\];`).FindStringSubmatch(browser.Glue())
 	if kinds == nil || fields == nil {
 		t.Fatal("the script has no KIND or FIELDS table")
 	}

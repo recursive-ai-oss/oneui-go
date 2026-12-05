@@ -9,8 +9,13 @@ import (
 	"recursiveai.org/go/oneui/changeset"
 )
 
-// Node names a node of the document. It is [changeset.NodeID].
-type Node = changeset.NodeID
+// NodeID names a node of the document. It is [changeset.NodeID]. The zero
+// value names no node; as a "before" argument it means [Append].
+type NodeID = changeset.NodeID
+
+// Append is the "before" argument that places a node after its parent's last
+// child.
+const Append NodeID = 0
 
 // Root is the container the sink owns; top-level components are inserted
 // into it.
@@ -18,22 +23,6 @@ const Root = changeset.Root
 
 // Event is a DOM event reported by the sink. It is [changeset.Event].
 type Event = changeset.Event
-
-// The payload names templates use for handler parameters. Every payload is the
-// one [Event] struct; the aliases only let generated code spell the type a
-// handler declares.
-type (
-	// MouseEvent is an [Event] of a mouse type; see [changeset.Event] for its fields.
-	MouseEvent = Event
-	// KeyboardEvent is an [Event] of keydown or keyup.
-	KeyboardEvent = Event
-	// InputEvent is an [Event] of input or change.
-	InputEvent = Event
-	// FocusEvent is an [Event] of focus, blur, focusin or focusout.
-	FocusEvent = Event
-	// DomEvent is any other [Event].
-	DomEvent = Event
-)
 
 // Handler handles an event. It runs on the context's goroutine inside a batch,
 // so the state changes it makes become one change set.
@@ -53,7 +42,7 @@ var (
 	// ErrNoScheduler is returned by a timer call on a context with no
 	// scheduler. It wraps [ErrInvalidOperation].
 	ErrNoScheduler = fmt.Errorf("%w: the context has no scheduler", ErrInvalidOperation)
-	// ErrUnbound is returned by a [Ref] method called before the element is
+	// ErrUnbound is returned by an [ElementRef] method called before the element is
 	// created or after it is removed. It wraps [ErrInvalidOperation].
 	ErrUnbound = fmt.Errorf("%w: the element reference is not bound", ErrInvalidOperation)
 	// ErrReentrant is returned by a query or [Context.Commit] made from
@@ -67,11 +56,11 @@ var (
 const maxFlushRounds = 1000
 
 // Scheduler runs callbacks later on the context's goroutine. Schedule arranges
-// fn to run once after delay and returns a function that cancels it (safe to
-// call more than once, and after fn ran). The host chooses the clock: a
-// [Loop] for real time, a [ManualScheduler] for tests.
+// fn to run once after delay and returns the [Timer] that cancels it (Stop is
+// safe to call more than once, and after fn ran). The host chooses the clock:
+// a [Loop] for real time, a [ManualScheduler] for tests.
 type Scheduler interface {
-	Schedule(delay time.Duration, fn func()) (cancel func())
+	Schedule(delay time.Duration, fn func()) *Timer
 }
 
 // Option configures [New].
@@ -84,11 +73,11 @@ func WithScheduler(s Scheduler) Option { return func(c *Context) { c.sched = s }
 // they go to the sink, when it implements [changeset.Queries].
 func WithQueries(q changeset.Queries) Option { return func(c *Context) { c.queries = q } }
 
-// WithDiagnostics sets a function that receives problems the context cannot
+// WithErrorHandler sets a function that receives problems the context cannot
 // return to a caller: a sink refusing a set, an event for a node with no
 // listener, an Update that never settles. The default drops them (see
-// [Context.Err]).
-func WithDiagnostics(f func(error)) Option { return func(c *Context) { c.diag = f } }
+// [Context.Err]). The function runs on the context's goroutine.
+func WithErrorHandler(f func(error)) Option { return func(c *Context) { c.diag = f } }
 
 // SourceLocation says where an element was written in its template. Debug
 // builds record it for hot reload and tooling.
@@ -102,14 +91,14 @@ type listener struct {
 	id   uint64
 	typ  string
 	h    Handler
-	node Node
+	node NodeID
 }
 
 // Listener identifies one handler added with [Context.AddListener].
 type Listener struct {
 	ctx  *Context
 	id   uint64
-	node Node
+	node NodeID
 }
 
 // Context owns the document connection of one component tree: it allocates
@@ -125,7 +114,7 @@ type Context struct {
 	sched   Scheduler
 	diag    func(error)
 
-	next    Node
+	next    NodeID
 	seq     uint64
 	pending []changeset.Change
 	buf     []changeset.Change
@@ -139,22 +128,27 @@ type Context struct {
 	inbox     []inboxEvent
 	err       error
 	nodes     nodeTable
-	listeners map[Node][]listener
+	listeners map[NodeID][]listener
 	nextL     uint64
-	sources   map[Node]SourceLocation
+	sources   map[NodeID]SourceLocation
 	noQueries bool
 	sheets    map[string]struct{}
 }
 
 type inboxEvent struct {
-	node Node
+	node NodeID
 	ev   *Event
 }
 
 // New returns a context that writes to sink. The first node it allocates has
 // id 2; [Root] is the sink's.
+//
+// When the sink can be told where its events go (it has a
+// SetDispatcher(changeset.Dispatcher) method, as the reference document and
+// the browser host do), New connects the new context to it, so events the
+// sink raises reach the components' handlers.
 func New(sink changeset.Sink, opts ...Option) *Context {
-	c := &Context{sink: sink, next: changeset.FirstID, listeners: map[Node][]listener{}}
+	c := &Context{sink: sink, next: changeset.FirstID, listeners: map[NodeID][]listener{}}
 	for _, o := range opts {
 		o(c)
 	}
@@ -163,18 +157,21 @@ func New(sink changeset.Sink, opts ...Option) *Context {
 			c.queries = q
 		}
 	}
+	if d, ok := sink.(interface{ SetDispatcher(changeset.Dispatcher) }); ok {
+		d.SetDispatcher(c)
+	}
 	return c
 }
 
 // Err returns the first error the sink returned since the last call to Err
-// and clears it. Errors also go to the diagnostics function when set.
+// and clears it. Errors also go to the error handler when set.
 func (c *Context) Err() error {
 	e := c.err
 	c.err = nil
 	return e
 }
 
-// Report sends a problem to the diagnostics function and remembers it for
+// Report sends a problem to the error handler and remembers it for
 // [Context.Err] (the first one is kept). Generated code uses it for errors it
 // cannot return to a caller. A nil error is ignored.
 func (c *Context) Report(err error) { c.report(err) }
@@ -195,15 +192,11 @@ func (c *Context) report(err error) {
 // scheduler they started with.
 func (c *Context) SetScheduler(s Scheduler) { c.sched = s }
 
-// HasScheduler reports whether timers can be started.
-func (c *Context) HasScheduler() bool { return c.sched != nil }
-
 // SetQueries sets where queries are answered; nil removes them, even the
 // sink's.
 func (c *Context) SetQueries(q changeset.Queries) { c.queries = q; c.noQueries = q == nil }
 
-// HasQueries reports whether layout and focus queries can be answered.
-func (c *Context) HasQueries() bool { return c.queries != nil && !c.noQueries }
+func (c *Context) hasQueries() bool { return c.queries != nil && !c.noQueries }
 
 // ---- recording ---------------------------------------------------------------
 
@@ -214,14 +207,14 @@ func (c *Context) record(ch changeset.Change) {
 	}
 }
 
-func (c *Context) alloc() Node {
+func (c *Context) alloc() NodeID {
 	id := c.next
 	c.next++
 	return id
 }
 
 // CreateElement creates a detached HTML element with the lower-case tag.
-func (c *Context) CreateElement(tag string) Node {
+func (c *Context) CreateElement(tag string) NodeID {
 	id := c.alloc()
 	c.nodes.add(id)
 	c.record(changeset.Change{Kind: changeset.CreateElement, Node: id, Name: tag})
@@ -230,7 +223,7 @@ func (c *Context) CreateElement(tag string) Node {
 
 // CreateElementNS creates a detached element in a namespace, for SVG
 // ([changeset.SVGNamespace]); name keeps its case ("linearGradient").
-func (c *Context) CreateElementNS(ns, name string) Node {
+func (c *Context) CreateElementNS(ns, name string) NodeID {
 	id := c.alloc()
 	c.nodes.add(id)
 	c.record(changeset.Change{Kind: changeset.CreateElementNS, Node: id, Name: name, Value: ns})
@@ -238,7 +231,7 @@ func (c *Context) CreateElementNS(ns, name string) Node {
 }
 
 // CreateText creates a detached text node.
-func (c *Context) CreateText(text string) Node {
+func (c *Context) CreateText(text string) NodeID {
 	id := c.alloc()
 	c.nodes.add(id)
 	c.record(changeset.Change{Kind: changeset.CreateText, Node: id, Value: text})
@@ -247,24 +240,24 @@ func (c *Context) CreateText(text string) Node {
 
 // Insert puts the detached child into parent before the sibling before, or at
 // the end when before is 0.
-func (c *Context) Insert(parent, child, before Node) {
+func (c *Context) Insert(parent, child, before NodeID) {
 	c.nodes.link(parent, child, before)
 	c.record(changeset.Change{Kind: changeset.Insert, Node: parent, Other: child, Before: before})
 }
 
 // Move repositions a node already in the tree (identity and listeners kept).
-func (c *Context) Move(parent, child, before Node) {
+func (c *Context) Move(parent, child, before NodeID) {
 	c.nodes.link(parent, child, before)
 	c.record(changeset.Change{Kind: changeset.Move, Node: parent, Other: child, Before: before})
 }
 
 // Remove destroys the node's subtree and its listeners. Removing a node that
 // is already gone does nothing.
-func (c *Context) Remove(n Node) {
+func (c *Context) Remove(n NodeID) {
 	if !c.nodes.alive(n) {
 		return
 	}
-	c.nodes.kill(n, func(id Node) {
+	c.nodes.kill(n, func(id NodeID) {
 		delete(c.listeners, id)
 		delete(c.sources, id)
 	})
@@ -272,22 +265,22 @@ func (c *Context) Remove(n Node) {
 }
 
 // SetAttribute sets an attribute. Name "class" replaces the class list.
-func (c *Context) SetAttribute(n Node, name, value string) {
+func (c *Context) SetAttribute(n NodeID, name, value string) {
 	c.record(changeset.Change{Kind: changeset.SetAttribute, Node: n, Name: name, Value: value})
 }
 
 // RemoveAttribute removes an attribute.
-func (c *Context) RemoveAttribute(n Node, name string) {
+func (c *Context) RemoveAttribute(n NodeID, name string) {
 	c.record(changeset.Change{Kind: changeset.RemoveAttribute, Node: n, Name: name})
 }
 
 // SetText sets the data of a text node.
-func (c *Context) SetText(n Node, text string) {
+func (c *Context) SetText(n NodeID, text string) {
 	c.record(changeset.Change{Kind: changeset.SetText, Node: n, Value: text})
 }
 
 // SetClass adds the class when on is true and removes it otherwise.
-func (c *Context) SetClass(n Node, class string, on bool) {
+func (c *Context) SetClass(n NodeID, class string, on bool) {
 	k := changeset.RemoveClass
 	if on {
 		k = changeset.AddClass
@@ -296,18 +289,18 @@ func (c *Context) SetClass(n Node, class string, on bool) {
 }
 
 // SetStyle sets one inline style property (or a --custom property).
-func (c *Context) SetStyle(n Node, property, value string) {
+func (c *Context) SetStyle(n NodeID, property, value string) {
 	c.record(changeset.Change{Kind: changeset.SetStyle, Node: n, Name: property, Value: value})
 }
 
 // RemoveStyle removes one inline style property.
-func (c *Context) RemoveStyle(n Node, property string) {
+func (c *Context) RemoveStyle(n NodeID, property string) {
 	c.record(changeset.Change{Kind: changeset.RemoveStyle, Node: n, Name: property})
 }
 
 // SetProperty sets a DOM property ("value", "checked") from its text form;
 // "checked" takes "true" or "false".
-func (c *Context) SetProperty(n Node, name, value string) {
+func (c *Context) SetProperty(n NodeID, name, value string) {
 	c.record(changeset.Change{Kind: changeset.SetProperty, Node: n, Name: name, Value: value})
 }
 
@@ -326,18 +319,18 @@ func (c *Context) AddStyleSheet(key, css string) {
 
 // Focus asks the document to focus the node once the set is applied. Nothing
 // happens when it is not a focusable area.
-func (c *Context) Focus(n Node) { c.record(changeset.Change{Kind: changeset.Focus, Node: n}) }
+func (c *Context) Focus(n NodeID) { c.record(changeset.Change{Kind: changeset.Focus, Node: n}) }
 
-// Align is a scroll alignment: AlignStart, AlignCenter, AlignEnd or
-// AlignNearest.
-type Align string
+// ScrollAlign is a scroll alignment: ScrollAlignStart, ScrollAlignCenter, ScrollAlignEnd or
+// ScrollAlignNearest.
+type ScrollAlign string
 
 // The scroll alignments of CSSOM View's ScrollIntoViewOptions.
 const (
-	AlignStart   Align = "start"
-	AlignCenter  Align = "center"
-	AlignEnd     Align = "end"
-	AlignNearest Align = "nearest"
+	ScrollAlignStart   ScrollAlign = "start"
+	ScrollAlignCenter  ScrollAlign = "center"
+	ScrollAlignEnd     ScrollAlign = "end"
+	ScrollAlignNearest ScrollAlign = "nearest"
 )
 
 // Behavior is a scroll behavior: [BehaviorAuto], [BehaviorInstant] or
@@ -353,8 +346,8 @@ const (
 
 // ScrollIntoView is element.scrollIntoView({block, inline, behavior}). The DOM
 // default is block start and inline nearest.
-func (c *Context) ScrollIntoView(n Node, block, inline Align, b Behavior) {
-	c.record(changeset.Change{Kind: changeset.ScrollIntoView, Node: n, Name: string(block), Value: string(inline), Other: Node(b)})
+func (c *Context) ScrollIntoView(n NodeID, block, inline ScrollAlign, b Behavior) {
+	c.record(changeset.Change{Kind: changeset.ScrollIntoView, Node: n, Name: string(block), Value: string(inline), Other: NodeID(b)})
 }
 
 func fmtPx(v *float64) string {
@@ -366,25 +359,25 @@ func fmtPx(v *float64) string {
 
 // ScrollTo is element.scrollTo({left, top, behavior}); a nil axis stays where
 // it is.
-func (c *Context) ScrollTo(n Node, left, top *float64, b Behavior) {
-	c.record(changeset.Change{Kind: changeset.ScrollTo, Node: n, Name: fmtPx(left), Value: fmtPx(top), Other: Node(b)})
+func (c *Context) ScrollTo(n NodeID, left, top *float64, b Behavior) {
+	c.record(changeset.Change{Kind: changeset.ScrollTo, Node: n, Name: fmtPx(left), Value: fmtPx(top), Other: NodeID(b)})
 }
 
 // ScrollBy is element.scrollBy({left: dx, top: dy, behavior}).
-func (c *Context) ScrollBy(n Node, dx, dy float64, b Behavior) {
-	c.record(changeset.Change{Kind: changeset.ScrollBy, Node: n, Name: fmtPx(&dx), Value: fmtPx(&dy), Other: Node(b)})
+func (c *Context) ScrollBy(n NodeID, dx, dy float64, b Behavior) {
+	c.record(changeset.Change{Kind: changeset.ScrollBy, Node: n, Name: fmtPx(&dx), Value: fmtPx(&dy), Other: NodeID(b)})
 }
 
 // NoteSource records where a node was written in its template.
-func (c *Context) NoteSource(n Node, loc SourceLocation) {
+func (c *Context) NoteSource(n NodeID, loc SourceLocation) {
 	if c.sources == nil {
-		c.sources = map[Node]SourceLocation{}
+		c.sources = map[NodeID]SourceLocation{}
 	}
 	c.sources[n] = loc
 }
 
 // Source returns the location recorded for a node, if any.
-func (c *Context) Source(n Node) (SourceLocation, bool) {
+func (c *Context) Source(n NodeID) (SourceLocation, bool) {
 	l, ok := c.sources[n]
 	return l, ok
 }
@@ -394,7 +387,7 @@ func (c *Context) Source(n Node) (SourceLocation, bool) {
 // AddListener reports events of DOM type typ on n to h. Handlers on one node
 // and type run in the order they were added. The sink is told once per node
 // and type, when the first handler is added.
-func (c *Context) AddListener(n Node, typ string, h Handler) Listener {
+func (c *Context) AddListener(n NodeID, typ string, h Handler) Listener {
 	c.nextL++
 	l := listener{id: c.nextL, typ: typ, h: h, node: n}
 	first := true
@@ -446,12 +439,12 @@ func (l Listener) Remove() {
 // together. The sink calls it for each node on the event's path that has a
 // listener, stopping when the event's propagation is stopped. An event for a
 // node with no handler of that type is dropped and reported to the
-// diagnostics function.
+// error handler.
 //
 // Dispatch implements [changeset.Dispatcher]. An event that arrives while the
 // sink is applying a set is queued and delivered when the set has been
 // applied, so a sink is never re-entered.
-func (c *Context) Dispatch(n Node, ev *Event) {
+func (c *Context) Dispatch(n NodeID, ev *Event) {
 	if c.applying {
 		c.inbox = append(c.inbox, inboxEvent{n, ev})
 		return
@@ -481,11 +474,11 @@ func (c *Context) Dispatch(n Node, ev *Event) {
 // ends. Batches nest. If fn panics the panic propagates and the recorded
 // changes wait for the next commit.
 func (c *Context) Batch(fn func()) {
-	c.BeginBatch()
+	c.beginBatch()
 	ok := false
 	defer func() {
 		if ok {
-			c.EndBatch()
+			c.endBatch()
 		} else if c.depth > 0 {
 			c.depth--
 		}
@@ -494,12 +487,11 @@ func (c *Context) Batch(fn func()) {
 	ok = true
 }
 
-// BeginBatch starts a batch; pair it with [Context.EndBatch].
-func (c *Context) BeginBatch() { c.depth++ }
+func (c *Context) beginBatch() { c.depth++ }
 
-// EndBatch ends a batch. When it is the outermost, dirty bindings run and the
+// endBatch ends a batch. When it is the outermost, dirty bindings run and the
 // result is committed.
-func (c *Context) EndBatch() {
+func (c *Context) endBatch() {
 	if c.depth == 0 {
 		return
 	}
@@ -508,9 +500,6 @@ func (c *Context) EndBatch() {
 		c.flush()
 	}
 }
-
-// InBatch reports whether a batch is open.
-func (c *Context) InBatch() bool { return c.depth > 0 }
 
 // AfterCommit runs fn once, after the next commit has been applied (even when
 // the commit is empty). Lifecycle callbacks such as OnMounted use it.
@@ -618,22 +607,32 @@ func (c *Context) send() {
 
 // ---- timers ------------------------------------------------------------------
 
-// Timer is a pending timeout or interval.
+// Timer is a pending timeout or interval, or the handle a [Scheduler] returns
+// for one callback. Like [time.Timer] it is used from one goroutine, except
+// the timers a [Loop] returns, whose Stop is safe from any goroutine. The zero
+// Timer is stopped.
 type Timer struct {
-	cancel  func()
+	stop    func() bool
 	stopped bool
 }
 
-// Stop cancels the timer. It is safe to call more than once and from inside
-// the timer's own callback.
-func (t *Timer) Stop() {
+// NewTimer returns a timer for a [Scheduler] to hand back: stop cancels the
+// callback and reports whether it was still pending.
+func NewTimer(stop func() bool) *Timer { return &Timer{stop: stop} }
+
+// Stop cancels the timer and reports whether this call stopped it: false when
+// it already fired (a timeout) or was already stopped. It is safe to call more
+// than once and from inside the timer's own callback; a nil Timer reports
+// false.
+func (t *Timer) Stop() bool {
 	if t == nil || t.stopped {
-		return
+		return false
 	}
 	t.stopped = true
-	if t.cancel != nil {
-		t.cancel()
+	if t.stop == nil {
+		return false
 	}
+	return t.stop()
 }
 
 // SetTimeout runs fn once after d, as one batch (like an event handler). It
@@ -643,13 +642,14 @@ func (c *Context) SetTimeout(d time.Duration, fn func()) (*Timer, error) {
 		return nil, ErrNoScheduler
 	}
 	t := &Timer{}
-	t.cancel = c.sched.Schedule(d, func() {
+	inner := c.sched.Schedule(d, func() {
 		if t.stopped {
 			return
 		}
 		t.stopped = true
 		c.Batch(fn)
 	})
+	t.stop = inner.Stop
 	return t, nil
 }
 
@@ -663,13 +663,14 @@ func (c *Context) SetInterval(d time.Duration, fn func()) (*Timer, error) {
 	t := &Timer{}
 	var arm func()
 	arm = func() {
-		t.cancel = c.sched.Schedule(d, func() {
+		inner := c.sched.Schedule(d, func() {
 			if t.stopped {
 				return
 			}
 			arm()
 			c.Batch(fn)
 		})
+		t.stop = inner.Stop
 	}
 	arm()
 	return t, nil
@@ -678,7 +679,7 @@ func (c *Context) SetInterval(d time.Duration, fn func()) (*Timer, error) {
 // ---- queries -------------------------------------------------------------------
 
 func (c *Context) ask() (changeset.Queries, error) {
-	if !c.HasQueries() {
+	if !c.hasQueries() {
 		return nil, ErrNoQueries
 	}
 	if err := c.Commit(); err != nil {
@@ -689,7 +690,7 @@ func (c *Context) ask() (changeset.Queries, error) {
 
 // Rect returns the node's border box in viewport coordinates (CSS px); ok is
 // false for an element with no box. Like every query it commits first.
-func (c *Context) Rect(n Node) (r changeset.Rect, ok bool, err error) {
+func (c *Context) Rect(n NodeID) (r changeset.Rect, ok bool, err error) {
 	q, err := c.ask()
 	if err != nil {
 		return r, false, err
@@ -709,7 +710,7 @@ func (c *Context) ViewportSize() (changeset.Size, error) {
 
 // ScrollMetrics returns the node's scroll offsets and extents; ok is false
 // when it has none.
-func (c *Context) ScrollMetrics(n Node) (m changeset.ScrollMetrics, ok bool, err error) {
+func (c *Context) ScrollMetrics(n NodeID) (m changeset.ScrollMetrics, ok bool, err error) {
 	q, err := c.ask()
 	if err != nil {
 		return m, false, err
@@ -720,7 +721,7 @@ func (c *Context) ScrollMetrics(n Node) (m changeset.ScrollMetrics, ok bool, err
 
 // Tabbable lists the elements inside root that Tab reaches, in sequential
 // focus order.
-func (c *Context) Tabbable(root Node) ([]Node, error) {
+func (c *Context) Tabbable(root NodeID) ([]NodeID, error) {
 	q, err := c.ask()
 	if err != nil {
 		return nil, err
@@ -730,7 +731,7 @@ func (c *Context) Tabbable(root Node) ([]Node, error) {
 
 // FocusFirstTabbable records a Focus for the first tabbable element inside
 // root and reports whether there was one.
-func (c *Context) FocusFirstTabbable(root Node) (bool, error) {
+func (c *Context) FocusFirstTabbable(root NodeID) (bool, error) {
 	ns, err := c.Tabbable(root)
 	if err != nil || len(ns) == 0 {
 		return false, err
@@ -740,7 +741,7 @@ func (c *Context) FocusFirstTabbable(root Node) (bool, error) {
 }
 
 // ActiveElement returns document.activeElement, or 0 for none.
-func (c *Context) ActiveElement() (Node, error) {
+func (c *Context) ActiveElement() (NodeID, error) {
 	q, err := c.ask()
 	if err != nil {
 		return 0, err
@@ -749,7 +750,7 @@ func (c *Context) ActiveElement() (Node, error) {
 }
 
 // Contains is Node.contains (inclusive).
-func (c *Context) Contains(ancestor, n Node) (bool, error) {
+func (c *Context) Contains(ancestor, n NodeID) (bool, error) {
 	q, err := c.ask()
 	if err != nil {
 		return false, err
@@ -758,7 +759,7 @@ func (c *Context) Contains(ancestor, n Node) (bool, error) {
 }
 
 // IsInert reports whether the node or an ancestor has the inert attribute.
-func (c *Context) IsInert(n Node) (bool, error) {
+func (c *Context) IsInert(n NodeID) (bool, error) {
 	q, err := c.ask()
 	if err != nil {
 		return false, err

@@ -1,11 +1,11 @@
-package reload
+package reloadimpl
 
 import (
 	"fmt"
 	"sort"
 
 	"recursiveai.org/go/oneui"
-	"recursiveai.org/go/oneui/gen"
+	"recursiveai.org/go/oneui/internal/compiler"
 	"recursiveai.org/go/oneui/template"
 )
 
@@ -47,7 +47,7 @@ type Cause struct {
 type Result struct {
 	Status Status
 	// Diagnostics are the OUI diagnostics of a rejected template, sorted by line, column and ID.
-	Diagnostics []gen.Diagnostic
+	Diagnostics []compiler.Diagnostic
 	// Causes are the places that need a rebuild, in source order, with NeedsRebuild.
 	Causes []Cause
 }
@@ -76,7 +76,7 @@ func Template(c oneui.Component, text string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	var diags []gen.Diagnostic
+	var diags []compiler.Diagnostic
 	for _, g := range a.Diagnostics {
 		if g.File == d.file {
 			diags = append(diags, g)
@@ -97,7 +97,7 @@ func Template(c oneui.Component, text string) (Result, error) {
 		}
 		return res, nil
 	}
-	var nc *gen.Component
+	var nc *compiler.Component
 	for _, x := range a.Components {
 		if x.Name == d.name {
 			nc = x
@@ -130,13 +130,13 @@ func Template(c oneui.Component, text string) (Result, error) {
 
 // walker visits every expression, statement list, handler and child of a checked template.
 type walker struct {
-	expr    func(*gen.Expr)
-	stmts   func(*gen.Stmts)
-	handler func(*gen.Listener)
-	child   func(*gen.Child)
+	expr    func(*compiler.Expr)
+	stmts   func(*compiler.Stmts)
+	handler func(*compiler.Listener)
+	child   func(*compiler.Child)
 }
 
-func (w *walker) parts(ps []gen.IPart) {
+func (w *walker) parts(ps []compiler.IPart) {
 	for _, p := range ps {
 		if p.Expr != nil && w.expr != nil {
 			w.expr(p.Expr)
@@ -144,12 +144,12 @@ func (w *walker) parts(ps []gen.IPart) {
 	}
 }
 
-func (w *walker) block(b gen.Block) {
+func (w *walker) block(b compiler.Block) {
 	for _, it := range b {
 		switch it := it.(type) {
-		case *gen.BoundText:
+		case *compiler.BoundText:
 			w.parts(it.Parts)
-		case *gen.Elem:
+		case *compiler.Elem:
 			for _, a := range it.Attrs {
 				w.parts(a.Parts)
 			}
@@ -171,17 +171,17 @@ func (w *walker) block(b gen.Block) {
 				w.expr1(t.Target)
 			}
 			w.block(it.Children)
-		case *gen.If:
+		case *compiler.If:
 			for _, br := range it.Branches {
 				w.expr1(br.Cond)
 				w.block(br.Body)
 			}
 			w.block(it.Else)
-		case *gen.Each:
+		case *compiler.Each:
 			w.expr1(it.List)
 			w.expr1(it.Key)
 			w.block(it.Body)
-		case *gen.Child:
+		case *compiler.Child:
 			if w.child != nil {
 				w.child(it)
 			}
@@ -195,55 +195,55 @@ func (w *walker) block(b gen.Block) {
 			for _, s := range it.Slots {
 				w.block(s.Body)
 			}
-		case *gen.Slot:
+		case *compiler.Slot:
 			w.block(it.Fallback)
 		}
 	}
 }
 
-func (w *walker) expr1(x *gen.Expr) {
+func (w *walker) expr1(x *compiler.Expr) {
 	if x != nil && w.expr != nil {
 		w.expr(x)
 	}
 }
 
 // collect lists what a checked template contains.
-func collect(b gen.Block) origin {
+func collect(b compiler.Block) origin {
 	o := origin{exprs: map[string]bool{}, stmts: map[string]bool{}, handlers: map[string]bool{}, comps: map[string]bool{}}
 	w := &walker{
-		expr:  func(x *gen.Expr) { o.exprs[x.Src] = true },
-		stmts: func(s *gen.Stmts) { o.stmts[s.Src] = true },
-		handler: func(l *gen.Listener) {
+		expr:  func(x *compiler.Expr) { o.exprs[x.Src] = true },
+		stmts: func(s *compiler.Stmts) { o.stmts[s.Src] = true },
+		handler: func(l *compiler.Listener) {
 			if l.Method != nil {
 				o.handlers[l.Method.Name] = true
 			}
 		},
-		child: func(c *gen.Child) { o.comps[c.Comp.Name] = true },
+		child: func(c *compiler.Child) { o.comps[c.Comp.Name] = true },
 	}
 	w.block(b)
 	return o
 }
 
 // needs lists the places in a checked template that the build cannot produce.
-func needs(b gen.Block, o origin) []template.Pos {
+func needs(b compiler.Block, o origin) []template.Pos {
 	var out []template.Pos
 	w := &walker{
-		expr: func(x *gen.Expr) {
+		expr: func(x *compiler.Expr) {
 			if !o.exprs[x.Src] {
 				out = append(out, x.Start)
 			}
 		},
-		stmts: func(s *gen.Stmts) {
+		stmts: func(s *compiler.Stmts) {
 			if !o.stmts[s.Src] {
 				out = append(out, s.Pos)
 			}
 		},
-		handler: func(l *gen.Listener) {
+		handler: func(l *compiler.Listener) {
 			if l.Method != nil && !o.handlers[l.Method.Name] {
 				out = append(out, l.Pos)
 			}
 		},
-		child: func(c *gen.Child) {
+		child: func(c *compiler.Child) {
 			if !o.comps[c.Comp.Name] {
 				out = append(out, c.Pos)
 			}

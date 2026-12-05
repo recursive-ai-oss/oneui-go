@@ -24,17 +24,17 @@ type parser struct {
 }
 
 // Parse parses a template. It returns either a tree or the first syntax
-// error, always as an OUI0004 diagnostic (not well formed).
+// error, always an *[Error] with the OUI0004 diagnostic (not well formed).
 //
 // Whitespace follows the markup rules: text that touches a tag and spans a
 // line break is dropped; any other run of whitespace collapses to one space.
 // The entities &amp; &lt; &gt; &quot; &apos; &nbsp; and numeric references are
 // decoded in text and attribute values. "{{" and "}}" in text are literal
 // braces.
-func Parse(src string) (*Template, *Error) {
+func Parse(src string) (*Template, error) {
 	p := &parser{src: src, lines: lineStarts(src)}
 	if len(src) > MaxSource {
-		return nil, &Error{Pos: p.at(0), ID: "OUI0004", Msg: "template is too large"}
+		return nil, p.errAt(0, "OUI0004", "template is too large")
 	}
 	root := &Element{}
 	p.parseChildren(root, "")
@@ -52,6 +52,12 @@ func lineStarts(s string) []int {
 		}
 	}
 	return l
+}
+
+// errAt makes an error at a byte offset.
+func (p *parser) errAt(off int, id, msg string) *Error {
+	pos := p.at(off)
+	return &Error{ID: id, Line: pos.Line, Col: pos.Col, Offset: pos.Offset, Msg: msg}
 }
 
 // at converts a byte offset to a Pos.
@@ -80,7 +86,7 @@ func LineStarts(src string) []int { return lineStarts(src) }
 
 func (p *parser) fail(off int, msg string) {
 	if p.err == nil {
-		p.err = &Error{Pos: p.at(off), ID: "OUI0004", Msg: msg}
+		p.err = p.errAt(off, "OUI0004", msg)
 	}
 }
 

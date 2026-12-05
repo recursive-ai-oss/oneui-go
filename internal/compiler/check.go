@@ -1,4 +1,4 @@
-package gen
+package compiler
 
 import (
 	"fmt"
@@ -42,11 +42,11 @@ type checker struct {
 
 func (k *checker) diag(id string, off int, format string, args ...any) {
 	p := template.PosAt(k.src, k.lines, off)
-	k.g.add(Diagnostic{ID: id, File: k.file, Line: p.Line, Col: p.Col, Severity: "error", Message: fmt.Sprintf(format, args...)})
+	k.g.add(Diagnostic{ID: id, File: k.file, Line: p.Line, Col: p.Col, Msg: fmt.Sprintf(format, args...)})
 }
 
 func (k *checker) diagPos(id string, p template.Pos, format string, args ...any) {
-	k.g.add(Diagnostic{ID: id, File: k.file, Line: p.Line, Col: p.Col, Severity: "error", Message: fmt.Sprintf(format, args...)})
+	k.g.add(Diagnostic{ID: id, File: k.file, Line: p.Line, Col: p.Col, Msg: fmt.Sprintf(format, args...)})
 }
 
 // ---- expressions ------------------------------------------------------------------------------

@@ -10,12 +10,13 @@ import (
 	"recursiveai.org/go/oneui/changeset"
 )
 
-// Glue is the source of oneui-browser.js, the script the host drives. It
+//go:embed oneui-browser.js
+var glue string
+
+// Glue returns the source of oneui-browser.js, the script the host drives. It
 // defines globalThis.oneuiBrowser and nothing else, and may be served as a
 // static file or evaluated by the page.
-//
-//go:embed oneui-browser.js
-var Glue string
+func Glue() string { return glue }
 
 // MaxEventBytes is the largest event message [DecodeEvent] accepts: 4 MiB,
 // enough for the value of a large text area.

@@ -1,4 +1,4 @@
-package reload
+package reloadimpl
 
 import (
 	"errors"
@@ -11,7 +11,8 @@ import (
 	"strings"
 
 	"recursiveai.org/go/oneui"
-	"recursiveai.org/go/oneui/gen"
+	"recursiveai.org/go/oneui/internal/compiler"
+	"recursiveai.org/go/oneui/rt"
 )
 
 // env is what an expression or statement list reads: the component, the variables of the enclosing
@@ -66,17 +67,17 @@ func (in *instance) guard(fn func()) {
 
 // ---- expressions ---------------------------------------------------------------------------
 
-func (e *env) expr(x *gen.Expr) reflect.Value { return e.eval(x.Node, x.Uses) }
+func (e *env) expr(x *compiler.Expr) reflect.Value { return e.eval(x.Node, x.Uses) }
 
-func (e *env) str(x *gen.Expr) string { return format(e.expr(x)) }
+func (e *env) str(x *compiler.Expr) string { return format(e.expr(x)) }
 
-func (e *env) boolean(x *gen.Expr) bool { return truth(e.expr(x)) }
+func (e *env) boolean(x *compiler.Expr) bool { return truth(e.expr(x)) }
 
 func format(v reflect.Value) string {
 	if !v.IsValid() {
 		return ""
 	}
-	return oneui.Format(v.Interface())
+	return rt.Format(v.Interface())
 }
 
 func truth(v reflect.Value) bool {
@@ -106,7 +107,7 @@ func isLit(n ast.Expr) bool {
 	return false
 }
 
-func (e *env) eval(n ast.Expr, uses map[*ast.Ident]gen.Use) reflect.Value {
+func (e *env) eval(n ast.Expr, uses map[*ast.Ident]compiler.Use) reflect.Value {
 	switch x := n.(type) {
 	case *ast.ParenExpr:
 		return e.eval(x.X, uses)
@@ -200,31 +201,31 @@ func (e *env) eval(n ast.Expr, uses map[*ast.Ident]gen.Use) reflect.Value {
 	return reflect.Value{}
 }
 
-func (e *env) ident(x *ast.Ident, uses map[*ast.Ident]gen.Use) reflect.Value {
+func (e *env) ident(x *ast.Ident, uses map[*ast.Ident]compiler.Use) reflect.Value {
 	if u, ok := uses[x]; ok {
 		switch u {
-		case gen.UseField:
+		case compiler.UseField:
 			f := e.in.rv.Elem().FieldByName(x.Name)
 			if !f.IsValid() {
 				fail("no field %s", x.Name)
 			}
 			return f
-		case gen.UseComputed:
+		case compiler.UseComputed:
 			return callValue(e.in.rv.MethodByName(x.Name), nil)
-		case gen.UseMethod:
+		case compiler.UseMethod:
 			return e.in.rv.MethodByName(x.Name)
-		case gen.UseRow:
+		case compiler.UseRow:
 			if r := e.row(x.Name); r != nil {
 				return r.get()
 			}
-		case gen.UseConst:
+		case compiler.UseConst:
 			if v, ok := e.in.def.pkg.Consts[x.Name]; ok {
 				return reflect.ValueOf(v)
 			}
 			fail("constant %s is not known to the reload tables", x.Name)
-		case gen.UseEvent:
+		case compiler.UseEvent:
 			return reflect.ValueOf(e.ev)
-		case gen.UseLocal:
+		case compiler.UseLocal:
 			if v, ok := e.locals[x.Name]; ok {
 				return v
 			}
@@ -282,7 +283,7 @@ func callValue(m reflect.Value, args []reflect.Value) reflect.Value {
 	return out[0]
 }
 
-func (e *env) call(x *ast.CallExpr, uses map[*ast.Ident]gen.Use) reflect.Value {
+func (e *env) call(x *ast.CallExpr, uses map[*ast.Ident]compiler.Use) reflect.Value {
 	args := func() []reflect.Value {
 		out := make([]reflect.Value, len(x.Args))
 		for i, a := range x.Args {
@@ -304,7 +305,7 @@ func (e *env) call(x *ast.CallExpr, uses map[*ast.Ident]gen.Use) reflect.Value {
 				return conv(a[0], t)
 			}
 		}
-		if u, ok := uses[f]; ok && (u == gen.UseMethod || u == gen.UseComputed) {
+		if u, ok := uses[f]; ok && (u == compiler.UseMethod || u == compiler.UseComputed) {
 			return callValue(e.in.rv.MethodByName(f.Name), args())
 		}
 		if v, ok := e.locals[f.Name]; ok && v.Kind() == reflect.Func {
@@ -349,7 +350,7 @@ func toFloat(v reflect.Value) float64 {
 	return float64(toInt(v))
 }
 
-func (e *env) binary(x *ast.BinaryExpr, uses map[*ast.Ident]gen.Use) reflect.Value {
+func (e *env) binary(x *ast.BinaryExpr, uses map[*ast.Ident]compiler.Use) reflect.Value {
 	if x.Op == token.LAND || x.Op == token.LOR {
 		l := truth(e.eval(x.X, uses))
 		if x.Op == token.LAND && !l {
@@ -489,13 +490,13 @@ func conv(v reflect.Value, t reflect.Type) reflect.Value {
 
 // ---- statements ----------------------------------------------------------------------------
 
-func (e *env) run(s *gen.Stmts) {
+func (e *env) run(s *compiler.Stmts) {
 	for _, st := range s.List {
 		e.stmt(s, st)
 	}
 }
 
-func (e *env) stmt(s *gen.Stmts, st ast.Stmt) {
+func (e *env) stmt(s *compiler.Stmts, st ast.Stmt) {
 	switch st := st.(type) {
 	case *ast.ExprStmt:
 		e.eval(st.X, s.Uses)
@@ -593,11 +594,11 @@ func arith(l, r reflect.Value, op token.Token) reflect.Value {
 // assign stores v into the target of an assignment. A write to state goes through the generated
 // setter, so the nodes bound to it update; a write into part of a value (a list element, a field
 // of a row) is made in place and the list is told it changed.
-func (e *env) assign(s *gen.Stmts, st ast.Stmt, lhs ast.Expr, v reflect.Value) {
+func (e *env) assign(s *compiler.Stmts, st ast.Stmt, lhs ast.Expr, v reflect.Value) {
 	w := s.Writes[st]
 	if id, ok := lhs.(*ast.Ident); ok {
 		switch s.Uses[id] {
-		case gen.UseField:
+		case compiler.UseField:
 			if w != nil && !w.Mutates {
 				e.setState(id.Name, v)
 				return
@@ -605,12 +606,12 @@ func (e *env) assign(s *gen.Stmts, st ast.Stmt, lhs ast.Expr, v reflect.Value) {
 			f := e.in.rv.Elem().FieldByName(id.Name)
 			f.Set(conv(v, f.Type()))
 			return
-		case gen.UseRow:
+		case compiler.UseRow:
 			if r := e.row(id.Name); r != nil && r.set != nil {
 				r.set(v)
 				return
 			}
-		case gen.UseLocal:
+		case compiler.UseLocal:
 			if loc, ok := e.locals[id.Name]; ok {
 				loc.Set(conv(v, loc.Type()))
 				return
@@ -626,7 +627,7 @@ func (e *env) assign(s *gen.Stmts, st ast.Stmt, lhs ast.Expr, v reflect.Value) {
 
 // assignPart assigns to an element or a field. Row items are stored as values, so the row variable
 // is rewritten with the changed copy.
-func (e *env) assignPart(s *gen.Stmts, lhs ast.Expr, v reflect.Value) {
+func (e *env) assignPart(s *compiler.Stmts, lhs ast.Expr, v reflect.Value) {
 	switch x := lhs.(type) {
 	case *ast.IndexExpr:
 		base := deref(e.eval(x.X, s.Uses))
@@ -638,7 +639,7 @@ func (e *env) assignPart(s *gen.Stmts, lhs ast.Expr, v reflect.Value) {
 		el.Set(conv(v, el.Type()))
 	case *ast.SelectorExpr:
 		root := x.X
-		if id, ok := root.(*ast.Ident); ok && s.Uses[id] == gen.UseRow {
+		if id, ok := root.(*ast.Ident); ok && s.Uses[id] == compiler.UseRow {
 			r := e.row(id.Name)
 			cur := deref(r.get())
 			cp := reflect.New(cur.Type()).Elem()

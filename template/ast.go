@@ -11,12 +11,18 @@
 // columns are 1-based and columns count Unicode code points, so a position
 // stays the same however the file is encoded.
 //
+// The package is safe for concurrent use: every function works on its own
+// arguments and the results are plain values.
+//
 // Parse never panics and never allocates more than a small multiple of the
 // source length: both the source size and the element depth are bounded
 // (see Limits).
 package template
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // Pos is a position in a source file.
 type Pos struct {
@@ -35,16 +41,65 @@ const (
 	MaxDepth  = 256
 )
 
+// ErrSyntax is wrapped by every [Error]: test for it with errors.Is.
+var ErrSyntax = errors.New("template: syntax error")
+
 // Error is a diagnostic found while parsing. ID is an OUI identifier such as
-// "OUI0004".
+// "OUI0004". Line and Col are 1-based (columns count code points) and Offset
+// is the byte offset of the problem in the source. It wraps [ErrSyntax].
 type Error struct {
-	Pos Pos
-	ID  string
-	Msg string
+	ID     string
+	Line   int
+	Col    int
+	Offset int
+	Msg    string
 }
 
-// Error implements error.
-func (e *Error) Error() string { return fmt.Sprintf("%s: %s: %s", e.Pos, e.ID, e.Msg) }
+// Error implements error, as line:col: ID: message.
+func (e *Error) Error() string { return fmt.Sprintf("%d:%d: %s: %s", e.Line, e.Col, e.ID, e.Msg) }
+
+// Unwrap returns [ErrSyntax].
+func (e *Error) Unwrap() error { return ErrSyntax }
+
+// ErrorList is the error [ParseCSS] and [ParseInline] return when a
+// stylesheet has problems: every one of them, in source order. Like
+// go/scanner's ErrorList it is a slice, so it can be ranged over; errors.As
+// reaches the individual [Error] values through Unwrap.
+type ErrorList []*Error
+
+// Error implements error: the first problem and the count of the others.
+func (l ErrorList) Error() string {
+	switch len(l) {
+	case 0:
+		return "no errors"
+	case 1:
+		return l[0].Error()
+	}
+	return fmt.Sprintf("%s (and %d more)", l[0], len(l)-1)
+}
+
+// Unwrap returns the individual errors, for errors.Is and errors.As.
+func (l ErrorList) Unwrap() []error {
+	out := make([]error, len(l))
+	for i, e := range l {
+		out[i] = e
+	}
+	return out
+}
+
+// Errors returns the problems in an error returned by this package: the one
+// *[Error] of Parse, the list of ParseCSS and ParseInline, or nil.
+func Errors(err error) []*Error {
+	var l ErrorList
+	if errors.As(err, &l) {
+		return l
+	}
+	var e *Error
+	if errors.As(err, &e) {
+		return []*Error{e}
+	}
+	return nil
+}
 
 // Expr is one {expression} binding. Src is the text between the braces,
 // without the braces; Start is the position of its first character and Close

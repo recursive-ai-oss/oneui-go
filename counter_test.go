@@ -15,7 +15,7 @@ import (
 type counter struct {
 	oneui.Base
 	count   int
-	text    oneui.Node
+	text    oneui.NodeID
 	mounted int
 }
 
@@ -31,7 +31,7 @@ func (c *counter) SetCount(v int) {
 	c.Invalidate(bitCount)
 }
 
-func (c *counter) Build(parent, before oneui.Node) {
+func (c *counter) Build(parent, before oneui.NodeID) {
 	ctx := c.Context()
 	btn := ctx.CreateElement("button")
 	ctx.SetAttribute(btn, "class", "btn")

@@ -42,6 +42,8 @@
 //
 // # What needs a browser
 //
-// Everything except [DecodeEvent] and [Glue] needs GOOS=js and GOARCH=wasm.
+// Everything except [DecodeEvent] and [Glue] needs GOOS=js and GOARCH=wasm; on
+// pkg.go.dev, select the js/wasm build to see the whole API.
+//
 // This package is the only one of the module that imports syscall/js.
 package browser

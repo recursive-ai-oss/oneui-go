@@ -1,4 +1,4 @@
-package gen
+package compiler
 
 import (
 	"fmt"
@@ -17,7 +17,7 @@ func (g *generator) emitReload(comps []*Component) ([]byte, error) {
 	rtp := e.rtPath()
 	e.imports["embed"] = ""
 	e.imports[rtp] = ""
-	e.imports[rtp+"/reload"] = ""
+	e.imports[rtp+"/rt/reload"] = ""
 
 	var files []string
 	for f := range g.in.Files {
@@ -80,7 +80,7 @@ func (g *generator) emitReload(comps []*Component) ([]byte, error) {
 	e.w("\t})\n}\n")
 	for _, c := range comps {
 		e.w("\n// Build creates the nodes of %s from its template, which can be reloaded.\n", c.Name)
-		e.w("func (c *%s) Build(parent, before oneui.Node) { reload.Build(c, %q, parent, before) }\n", c.Name, c.Name)
+		e.w("func (c *%s) Build(parent, before oneui.NodeID) { reload.Build(c, %q, parent, before) }\n", c.Name, c.Name)
 		e.w("\n// Update brings the nodes bound to the state in dirty up to date.\n")
 		e.w("func (c *%s) Update(dirty uint64) { reload.Update(c, dirty) }\n", c.Name)
 	}

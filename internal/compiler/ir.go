@@ -1,4 +1,4 @@
-package gen
+package compiler
 
 import (
 	"go/ast"

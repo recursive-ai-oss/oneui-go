@@ -1,4 +1,4 @@
-package gen
+package compiler
 
 import (
 	"bytes"
@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"recursiveai.org/go/oneui/rt"
 )
 
 // GeneratedMark is the first line of every generated file. Tools use it to tell generated files
@@ -27,6 +29,7 @@ func (g *generator) emit(res *Result, comps []*Component) error {
 		}
 		withTemplate = append(withTemplate, c)
 		src, err := g.emitFile(c, "", func(e *emitter) {
+			e.imports[e.rtPath()+"/rt"] = ""
 			e.setters()
 		})
 		if err != nil {
@@ -37,7 +40,7 @@ func (g *generator) emit(res *Result, comps []*Component) error {
 			e.imports[e.rtPath()+"/rt"] = ""
 			e.build()
 			e.w("\n// Update implements oneui.Component: it brings the nodes bound to the state in dirty up to date.\n")
-			e.w("func (c *%s) Update(dirty uint64) { c.Aux().(*rt.Scope).Run(dirty) }\n", c.Name)
+			e.w("func (c *%s) Update(dirty uint64) { rt.Update(c, dirty) }\n", c.Name)
 		})
 		if err != nil {
 			return fmt.Errorf("oneui: %s: %w", c.Name, err)
@@ -113,7 +116,7 @@ func (e *emitter) finish(tag, pkg string) ([]byte, error) {
 		if name == "" {
 			name = p[strings.LastIndex(p, "/")+1:]
 		}
-		if !strings.Contains(body, name+".") {
+		if !usesPackage(body, name) {
 			continue // the file does not use it
 		}
 		if !strings.Contains(p, ".") && !strings.Contains(strings.Split(p, "/")[0], ".") {
@@ -124,7 +127,9 @@ func (e *emitter) finish(tag, pkg string) ([]byte, error) {
 	}
 	sort.Strings(std)
 	sort.Strings(other)
-	out.WriteString("import (\n")
+	if len(std)+len(other) > 0 {
+		out.WriteString("import (\n")
+	}
 	for _, p := range std {
 		fmt.Fprintf(&out, "\t%q\n", p)
 	}
@@ -138,7 +143,9 @@ func (e *emitter) finish(tag, pkg string) ([]byte, error) {
 			fmt.Fprintf(&out, "\t%q\n", p)
 		}
 	}
-	out.WriteString(")\n\n")
+	if len(std)+len(other) > 0 {
+		out.WriteString(")\n\n")
+	}
 	out.Write(e.b.Bytes())
 	src, err := format.Source(out.Bytes())
 	if err != nil {
@@ -166,6 +173,8 @@ func comparableType(t *Type) bool {
 
 func (e *emitter) setters() {
 	c := e.c
+	e.w("// Runtime check: this file was generated for version %d of the runtime support in package rt.\n", rt.RuntimeVersion)
+	e.w("func init() { rt.Require(%d, %q) }\n\n", rt.RuntimeVersion, c.Name+"_oneui.go")
 	e.w("// %s's state bits, for Invalidate and Update.\nconst (\n", c.Name)
 	for _, f := range c.Fields {
 		if f.Role == RoleState || f.Role == RoleParam {
@@ -178,7 +187,14 @@ func (e *emitter) setters() {
 			continue
 		}
 		gt := e.goType(f.Type)
-		e.w("// Set%s sets %s and updates the nodes bound to it when the value changed.\n", f.Name, f.Name)
+		switch {
+		case f.Type.Kind == KFunc:
+			e.w("// Set%s sets the callback %s.\n", f.Name, f.Name)
+		case comparableType(f.Type):
+			e.w("// Set%s sets %s and updates the nodes bound to it when the value changed.\n", f.Name, f.Name)
+		default:
+			e.w("// Set%s sets %s and always updates the nodes bound to it, because values of its type\n// cannot be compared. Use Notify%sChanged after changing it in place.\n", f.Name, f.Name, f.Name)
+		}
 		e.w("func (c *%s) Set%s(v %s) {\n", c.Name, f.Name, gt)
 		switch {
 		case f.Type.Kind == KFunc:
@@ -202,7 +218,7 @@ func (e *emitter) goType(t *Type) string {
 	case KSlice:
 		return "[]" + e.goType(t.Elem)
 	case KRef:
-		return "oneui.Ref"
+		return "oneui.ElementRef"
 	case KFunc:
 		return "func()"
 	case KAny, KInvalid, KVoid:
@@ -216,7 +232,7 @@ func (e *emitter) goType(t *Type) string {
 func (e *emitter) build() {
 	c := e.c
 	e.w("// Build implements oneui.Component: it creates the nodes of %s.\n", c.Name)
-	e.w("func (c *%s) Build(parent, before oneui.Node) {\n", c.Name)
+	e.w("func (c *%s) Build(parent, before oneui.NodeID) {\n", c.Name)
 	e.w("\tctx := c.Context()\n\ts := rt.NewScope(ctx, &c.Base)\n")
 	if c.cssText != "" {
 		e.w("\tctx.AddStyleSheet(%q, %s)\n", "oneui-"+c.scope, strconv.Quote(c.cssText))
@@ -266,14 +282,21 @@ func (e *emitter) block(items Block, sv, parent, before string, top bool) {
 
 // ---- masks and expressions ----------------------------------------------------------------------
 
-func maskLit(deps uint64, rows bool) string {
+// maskLit writes a state mask with the component's named bit constants.
+func (e *emitter) maskLit(deps uint64, rows bool) string {
 	if deps == 0 && !rows {
 		return "0"
 	}
 	var parts []string
 	for b := uint(0); b < 63; b++ {
 		if deps&(1<<b) != 0 {
-			parts = append(parts, fmt.Sprintf("1<<%d", b))
+			name := fmt.Sprintf("%d", b)
+			for _, f := range e.c.Fields {
+				if (f.Role == RoleState || f.Role == RoleParam) && uint(f.Index) == b {
+					name = "bit" + e.c.Name + f.Name
+				}
+			}
+			parts = append(parts, "1<<"+name)
 		}
 	}
 	if rows {
@@ -293,7 +316,7 @@ func (e *emitter) maskOf(xs ...*Expr) (string, bool) {
 		rows = rows || len(x.Rows) > 0
 		always = always || x.Other
 	}
-	return maskLit(deps, rows), always
+	return e.maskLit(deps, rows), always
 }
 
 func (e *emitter) maskOfParts(parts []IPart) (string, bool) {
@@ -436,7 +459,7 @@ func (e *emitter) elem(el *Elem, sv string) string {
 	if el.Ref != nil {
 		e.w("rt.Ref(%s, &c.%s, %s)\n", sv, el.Ref.Name, n)
 	}
-	e.block(el.Children, sv, n, "0", false)
+	e.block(el.Children, sv, n, "oneui.Append", false)
 	return n
 }
 
@@ -667,8 +690,8 @@ func (e *emitter) ifBlock(f *If, sv, parent, before string, top bool) {
 	}
 	e.w("}")
 	emit := func(body Block) {
-		ns, np, nb := e.id("s"), e.id("p"), e.id("b")
-		e.w(",\nfunc(%s *rt.Scope, %s, %s oneui.Node) {\n", ns, np, nb)
+		ns, np, nb := "s", "parent", "before"
+		e.w(",\nfunc(%s *rt.Scope, %s, %s oneui.NodeID) {\n", ns, np, nb)
 		e.block(body, ns, np, nb, true)
 		e.w("}")
 	}
@@ -700,8 +723,8 @@ func (e *emitter) eachBlock(f *Each, sv, parent, before string, top bool) {
 		over[f.Index] = "i"
 	}
 	e.w("func(it %s, i int) %s { return %s },\n", elem, keyT, e.keyExpr(f.Key, over))
-	ns, np, nb := e.id("s"), e.id("p"), e.id("b")
-	e.w("func(%s *rt.Scope, %s *rt.Row[%s], %s, %s oneui.Node) {\n", ns, row, elem, np, nb)
+	ns, np, nb := "s", "parent", "before"
+	e.w("func(%s *rt.Scope, %s *rt.Row[%s], %s, %s oneui.NodeID) {\n", ns, row, elem, np, nb)
 	e.rows = append(e.rows, rowFrame{item: f.Item, index: f.Index, itemGo: row + ".Item", idxGo: row + ".Index"})
 	e.block(f.Body, ns, np, nb, true)
 	e.rows = e.rows[:len(e.rows)-1]
@@ -749,14 +772,14 @@ func (e *emitter) child(ch *Child, sv, parent, before string, top bool) {
 	if len(ch.Slots) > 0 {
 		e.w("rt.SetSlots(%s, rt.Slots{\n", v)
 		for _, sl := range ch.Slots {
-			np, nb, ss := e.id("p"), e.id("b"), e.id("s")
-			e.w("%q: func(%s, %s oneui.Node) *rt.Scope {\n%s := %s.Sub()\n", sl.Name, np, nb, ss, sv)
+			np, nb, ss := "parent", "before", "slot"
+			e.w("%q: func(%s, %s oneui.NodeID) *rt.Scope {\n%s := %s.Sub()\n", sl.Name, np, nb, ss, sv)
 			e.block(sl.Body, ss, np, nb, true)
 			e.w("return %s\n},\n", ss)
 		}
 		e.w("})\n")
 	}
-	e.w("%s.Mount(%s, %s, %s, %v)\n", sv, v, parent, before, top)
+	e.w("%s.Mount(%s, %s, %s, %v)\n", sv, parent, v, before, top)
 }
 
 // pkgAlias returns the import alias for another package of components and records the import.
@@ -779,4 +802,25 @@ func ctorCall(typ string) string {
 		return typ[:i+1] + "New" + typ[i+1:] + "()"
 	}
 	return "New" + typ + "()"
+}
+
+// usesPackage reports whether body refers to the package called name: name followed by a dot and
+// not part of a longer identifier or a file name.
+func usesPackage(body, name string) bool {
+	for i := 0; ; {
+		j := strings.Index(body[i:], name+".")
+		if j < 0 {
+			return false
+		}
+		j += i
+		if j == 0 {
+			return true
+		}
+		switch c := body[j-1]; {
+		case c == '_' || c == '"' || c == '.' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z':
+		default:
+			return true
+		}
+		i = j + len(name)
+	}
 }

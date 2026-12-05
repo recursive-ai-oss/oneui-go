@@ -30,12 +30,12 @@ type Comp struct {
 	Name  string ` + "`oneui:\"state\"`" + `
 	Agree bool   ` + "`oneui:\"state\"`" + `
 	Items []Todo ` + "`oneui:\"state\"`" + `
-	Box   oneui.Ref
+	Box   oneui.ElementRef
 	Plain int
 }
 
 func (c *Comp) Inc()                      {}
-func (c *Comp) Pick(e *oneui.MouseEvent)  {}
+func (c *Comp) Pick(e *oneui.Event)  {}
 func (c *Comp) Two(a, b int)              {}
 func (c *Comp) Give() int                 { return 1 }
 
@@ -122,7 +122,7 @@ func TestDiagnostics(t *testing.T) {
 			res := run(t, src, files)
 			var got []string
 			for _, d := range res.Diagnostics {
-				got = append(got, d.String())
+				got = append(got, d.Error())
 				if d.ID == c.id && (d.Line == c.line && d.Col == c.col) {
 					return
 				}

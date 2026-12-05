@@ -27,12 +27,12 @@
 //     CreateElementNS inside <svg>), sets static attributes, adds listeners
 //     with [Context.AddListener], builds child nodes and components
 //     ([Base.Mount]), inserts the finished subtree into parent before the
-//     sibling before (0 appends) and calls [Base.Adopt] for each top-level node
+//     sibling before ([Append] for the end) and calls [Base.Adopt] for each top-level node
 //     it inserted, so unmounting removes them.
 //   - Update(dirty) runs when state bits are set: for each bit it writes the
 //     nodes that read that state with SetText, SetAttribute, SetClass,
 //     SetStyle and SetProperty, and reconciles each-blocks with [Rows].
-//   - Element references are [Ref] fields bound with [Ref.Bind].
+//   - Element references are [ElementRef] fields bound with [ElementRef.Bind].
 //   - Lifecycle: optional [Mounter] and [Disposer] methods.
 //   - Timers: [Base.SetTimeout] and [Base.SetInterval]; they stop when the
 //     component is unmounted.
@@ -48,7 +48,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strconv"
 	"time"
 
 	"recursiveai.org/go/oneui/changeset"
@@ -56,11 +55,17 @@ import (
 
 // Component is a unit of UI: a struct that embeds [Base]. The methods are
 // written by `oneui generate` (or by hand for a low-level component).
+//
+// Component is sealed on purpose: it has an unexported method that only
+// [Base] provides, so every component embeds Base and the runtime can keep its
+// lifecycle state in one place without asking each implementation to get it
+// right. A hand-written component embeds Base and implements Build and Update;
+// see the Component example.
 type Component interface {
 	// Build creates the component's nodes and inserts them into parent
-	// before the sibling before (0 appends). It runs once, when the
+	// before the sibling before ([Append] for the end). It runs once, when the
 	// component is mounted, and must not query layout.
-	Build(parent, before Node)
+	Build(parent, before NodeID)
 	// Update brings the nodes bound to changed state in line with it. dirty
 	// has bit i set when state i changed since the last update. It must not
 	// query layout.
@@ -88,9 +93,9 @@ type Base struct {
 	queued    bool
 	mounted   bool
 	children  []Component
-	roots     []Node
+	roots     []NodeID
 	timers    []*Timer
-	aux       any
+	rt        any
 	atDispose []func()
 }
 
@@ -99,12 +104,17 @@ type Base struct {
 //lint:ignore U1000 called through the Component interface
 func (b *Base) base() *Base { return b }
 
-// Aux returns the value stored with [Base.SetAux]: a slot for generated code
-// to hang per-component data on (hot-reload tables, scope ids). Nil by default.
-func (b *Base) Aux() any { return b.aux }
+// Runtime returns the value stored with [Base.SetRuntime].
+//
+// For generated code. It is the slot where the generated component keeps its
+// update scope, and application code that overwrites it breaks every later
+// Update of the component, which then panics naming the component. Nil until
+// the generated Build sets it.
+func (b *Base) Runtime() any { return b.rt }
 
-// SetAux stores a value for [Base.Aux].
-func (b *Base) SetAux(v any) { b.aux = v }
+// SetRuntime stores the value for [Base.Runtime]. For generated code; see
+// Runtime.
+func (b *Base) SetRuntime(v any) { b.rt = v }
 
 // AtDispose registers fn to run when the component is unmounted, in
 // registration order, before its OnDisposed and before its children are
@@ -140,13 +150,16 @@ func (b *Base) InvalidateAll() {
 }
 
 // Adopt records a node the component inserted at its top level, so that
-// unmounting the component removes it.
-func (b *Base) Adopt(n Node) { b.roots = append(b.roots, n) }
+// unmounting the component removes it. For generated code and hand-written
+// components that build nodes in Build.
+func (b *Base) Adopt(n NodeID) { b.roots = append(b.roots, n) }
 
-// Mount builds child into parent before the sibling before (0 appends) as a
+// Mount builds child into parent before the sibling before ([Append] for the end) as a
 // child component of b's: it is unmounted with b. It returns an error for a
-// nil or already mounted child, or when b is not mounted in a context.
-func (b *Base) Mount(child Component, parent, before Node) error {
+// nil or already mounted child, or when b is not mounted in a context. For
+// generated code and components that nest others; a top-level component is
+// mounted with [Context.Mount].
+func (b *Base) Mount(parent NodeID, child Component, before NodeID) error {
 	if b.ctx == nil {
 		return fmt.Errorf("%w: the parent component is not mounted", ErrInvalidOperation)
 	}
@@ -154,7 +167,7 @@ func (b *Base) Mount(child Component, parent, before Node) error {
 }
 
 // Unmount unmounts a child component mounted with [Base.Mount] and removes
-// its nodes.
+// its nodes. For generated code, with Mount.
 func (b *Base) Unmount(child Component) error {
 	if b.ctx == nil {
 		return fmt.Errorf("%w: the parent component is not mounted", ErrInvalidOperation)
@@ -201,14 +214,14 @@ func (b *Base) SetInterval(d time.Duration, fn func()) (*Timer, error) {
 // Mount builds a top-level component into the root container and commits.
 // Its OnMounted runs after the commit. It returns an error for a nil or
 // already mounted component.
-func (c *Context) Mount(comp Component) error { return c.mount(nil, comp, Root, 0) }
+func (c *Context) Mount(comp Component) error { return c.mount(nil, comp, Root, Append) }
 
-// MountAt is [Context.Mount] into another parent, before a sibling (0 appends).
-func (c *Context) MountAt(comp Component, parent, before Node) error {
+// MountAt is [Context.Mount] into another parent, before a sibling ([Append] for the end).
+func (c *Context) MountAt(parent NodeID, comp Component, before NodeID) error {
 	return c.mount(nil, comp, parent, before)
 }
 
-func (c *Context) mount(owner, comp Component, parent, before Node) error {
+func (c *Context) mount(owner, comp Component, parent, before NodeID) error {
 	if comp == nil {
 		return fmt.Errorf("%w: nil component", ErrInvalidOperation)
 	}
@@ -221,7 +234,7 @@ func (c *Context) mount(owner, comp Component, parent, before Node) error {
 		ob := owner.base()
 		ob.children = append(ob.children, comp)
 	}
-	c.BeginBatch()
+	c.beginBatch()
 	prev := c.updating
 	c.updating = true
 	comp.Build(parent, before)
@@ -235,7 +248,7 @@ func (c *Context) mount(owner, comp Component, parent, before Node) error {
 			}
 		})
 	}
-	c.EndBatch()
+	c.endBatch()
 	return nil
 }
 
@@ -300,32 +313,32 @@ func (c *Context) dispose(b *Base, removeNodes bool) {
 
 // ---- element references -----------------------------------------------------
 
-// Ref is a reference to an element of a template (ref="{Member}"). The
-// generated Build binds it; a method on an unbound Ref returns [ErrUnbound].
-// A Ref becomes unbound when its element is removed.
-type Ref struct {
+// ElementRef is a reference to an element of a template (ref="{Member}"). The
+// generated Build binds it; a method on an unbound ElementRef returns [ErrUnbound].
+// An ElementRef becomes unbound when its element is removed.
+type ElementRef struct {
 	ctx  *Context
-	node Node
+	node NodeID
 }
 
 // Bind points the reference at node n of context ctx.
-func (r *Ref) Bind(ctx *Context, n Node) { r.ctx, r.node = ctx, n }
+func (r *ElementRef) Bind(ctx *Context, n NodeID) { r.ctx, r.node = ctx, n }
 
 // Unbind clears the reference.
-func (r *Ref) Unbind() { r.ctx, r.node = nil, 0 }
+func (r *ElementRef) Unbind() { r.ctx, r.node = nil, 0 }
 
 // IsBound reports whether the element exists.
-func (r *Ref) IsBound() bool { return r.ctx != nil && r.node != 0 && r.ctx.nodes.alive(r.node) }
+func (r *ElementRef) IsBound() bool { return r.ctx != nil && r.node != 0 && r.ctx.nodes.alive(r.node) }
 
-// Node returns the element's node id, or 0 when unbound.
-func (r *Ref) Node() Node {
+// NodeID returns the element's node id, or 0 when unbound.
+func (r *ElementRef) Node() NodeID {
 	if !r.IsBound() {
 		return 0
 	}
 	return r.node
 }
 
-func (r *Ref) check() error {
+func (r *ElementRef) check() error {
 	if !r.IsBound() {
 		return ErrUnbound
 	}
@@ -333,7 +346,7 @@ func (r *Ref) check() error {
 }
 
 // Focus focuses the element, as element.focus().
-func (r *Ref) Focus() error {
+func (r *ElementRef) Focus() error {
 	if err := r.check(); err != nil {
 		return err
 	}
@@ -342,7 +355,7 @@ func (r *Ref) Focus() error {
 }
 
 // ScrollIntoView is element.scrollIntoView; see [Context.ScrollIntoView].
-func (r *Ref) ScrollIntoView(block, inline Align, b Behavior) error {
+func (r *ElementRef) ScrollIntoView(block, inline ScrollAlign, b Behavior) error {
 	if err := r.check(); err != nil {
 		return err
 	}
@@ -351,7 +364,7 @@ func (r *Ref) ScrollIntoView(block, inline Align, b Behavior) error {
 }
 
 // ScrollTo is element.scrollTo; see [Context.ScrollTo].
-func (r *Ref) ScrollTo(left, top *float64, b Behavior) error {
+func (r *ElementRef) ScrollTo(left, top *float64, b Behavior) error {
 	if err := r.check(); err != nil {
 		return err
 	}
@@ -360,7 +373,7 @@ func (r *Ref) ScrollTo(left, top *float64, b Behavior) error {
 }
 
 // ScrollBy is element.scrollBy; see [Context.ScrollBy].
-func (r *Ref) ScrollBy(dx, dy float64, b Behavior) error {
+func (r *ElementRef) ScrollBy(dx, dy float64, b Behavior) error {
 	if err := r.check(); err != nil {
 		return err
 	}
@@ -370,15 +383,15 @@ func (r *Ref) ScrollBy(dx, dy float64, b Behavior) error {
 
 // SetScrollLeft is `element.scrollLeft = v`: a ScrollTo that leaves the
 // vertical axis alone.
-func (r *Ref) SetScrollLeft(v float64) error { return r.ScrollTo(&v, nil, BehaviorAuto) }
+func (r *ElementRef) SetScrollLeft(v float64) error { return r.ScrollTo(&v, nil, BehaviorAuto) }
 
 // SetScrollTop is `element.scrollTop = v`: a ScrollTo that leaves the
 // horizontal axis alone.
-func (r *Ref) SetScrollTop(v float64) error { return r.ScrollTo(nil, &v, BehaviorAuto) }
+func (r *ElementRef) SetScrollTop(v float64) error { return r.ScrollTo(nil, &v, BehaviorAuto) }
 
 // Rect is getBoundingClientRect: the border box in viewport coordinates; ok is
 // false for an element with no box.
-func (r *Ref) Rect() (rect changeset.Rect, ok bool, err error) {
+func (r *ElementRef) Rect() (rect changeset.Rect, ok bool, err error) {
 	if err := r.check(); err != nil {
 		return rect, false, err
 	}
@@ -386,7 +399,7 @@ func (r *Ref) Rect() (rect changeset.Rect, ok bool, err error) {
 }
 
 // ScrollMetrics returns the element's scroll offsets and extents.
-func (r *Ref) ScrollMetrics() (m changeset.ScrollMetrics, ok bool, err error) {
+func (r *ElementRef) ScrollMetrics() (m changeset.ScrollMetrics, ok bool, err error) {
 	if err := r.check(); err != nil {
 		return m, false, err
 	}
@@ -394,7 +407,7 @@ func (r *Ref) ScrollMetrics() (m changeset.ScrollMetrics, ok bool, err error) {
 }
 
 // Tabbable lists the elements inside this one that Tab reaches, in order.
-func (r *Ref) Tabbable() ([]Node, error) {
+func (r *ElementRef) Tabbable() ([]NodeID, error) {
 	if err := r.check(); err != nil {
 		return nil, err
 	}
@@ -402,7 +415,7 @@ func (r *Ref) Tabbable() ([]Node, error) {
 }
 
 // FocusFirstTabbable focuses the first tabbable element inside this one.
-func (r *Ref) FocusFirstTabbable() (bool, error) {
+func (r *ElementRef) FocusFirstTabbable() (bool, error) {
 	if err := r.check(); err != nil {
 		return false, err
 	}
@@ -410,7 +423,7 @@ func (r *Ref) FocusFirstTabbable() (bool, error) {
 }
 
 // Contains is Node.contains (inclusive) for another node.
-func (r *Ref) Contains(n Node) (bool, error) {
+func (r *ElementRef) Contains(n NodeID) (bool, error) {
 	if err := r.check(); err != nil {
 		return false, err
 	}
@@ -418,7 +431,7 @@ func (r *Ref) Contains(n Node) (bool, error) {
 }
 
 // IsInert reports whether the element or an ancestor is inert.
-func (r *Ref) IsInert() (bool, error) {
+func (r *ElementRef) IsInert() (bool, error) {
 	if err := r.check(); err != nil {
 		return false, err
 	}
@@ -434,14 +447,14 @@ var ErrDuplicateKey = errors.New("oneui: duplicate key in a keyed list")
 // per row (its nodes, its child component).
 type RowOps[K comparable, R any] struct {
 	// Create builds the row for the key at position index and inserts its
-	// nodes before the sibling before (0 appends).
-	Create func(index int, key K, before Node) R
-	// Move moves the row's nodes before the sibling before (0 appends).
-	Move func(row R, before Node)
+	// nodes before the sibling before ([Append] for the end).
+	Create func(index int, key K, before NodeID) R
+	// Move moves the row's nodes before the sibling before ([Append] for the end).
+	Move func(row R, before NodeID)
 	// Remove removes the row's nodes and disposes what it holds.
 	Remove func(row R)
 	// First returns the row's first node, the anchor for the row before it.
-	First func(row R) Node
+	First func(row R) NodeID
 }
 
 // Rows reconciles a keyed list of rows with new keys using the fewest
@@ -450,14 +463,14 @@ type RowOps[K comparable, R any] struct {
 // run already in order are moved.
 type Rows[K comparable, R any] struct {
 	ops  RowOps[K, R]
-	end  Node
+	end  NodeID
 	keys []K
 	rows []R
 }
 
 // NewRows returns an empty list whose rows come before the node end (0 for
 // the end of the parent).
-func NewRows[K comparable, R any](ops RowOps[K, R], end Node) *Rows[K, R] {
+func NewRows[K comparable, R any](ops RowOps[K, R], end NodeID) *Rows[K, R] {
 	return &Rows[K, R]{ops: ops, end: end}
 }
 
@@ -562,62 +575,4 @@ func StableRows(positions []int) []bool {
 		}
 	}
 	return stable
-}
-
-// ---- formatting ---------------------------------------------------------------------
-
-// Format renders a template value as text with no locale: nil is empty, a
-// bool is "true" or "false", integers are decimal, floats use the shortest
-// representation that round-trips, a fmt.Stringer or error uses its method,
-// anything else uses fmt.Sprint. Generated code uses it for {expr} text.
-func Format(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return ""
-	case string:
-		return x
-	case bool:
-		return strconv.FormatBool(x)
-	case int:
-		return strconv.Itoa(x)
-	case int8, int16, int32, int64:
-		return strconv.FormatInt(toInt64(x), 10)
-	case uint, uint8, uint16, uint32, uint64:
-		return strconv.FormatUint(toUint64(x), 10)
-	case float32:
-		return strconv.FormatFloat(float64(x), 'g', -1, 32)
-	case float64:
-		return strconv.FormatFloat(x, 'g', -1, 64)
-	case fmt.Stringer:
-		return x.String()
-	case error:
-		return x.Error()
-	}
-	return fmt.Sprint(v)
-}
-
-func toInt64(v any) int64 {
-	switch x := v.(type) {
-	case int8:
-		return int64(x)
-	case int16:
-		return int64(x)
-	case int32:
-		return int64(x)
-	}
-	return v.(int64)
-}
-
-func toUint64(v any) uint64 {
-	switch x := v.(type) {
-	case uint:
-		return uint64(x)
-	case uint8:
-		return uint64(x)
-	case uint16:
-		return uint64(x)
-	case uint32:
-		return uint64(x)
-	}
-	return v.(uint64)
 }

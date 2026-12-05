@@ -12,6 +12,7 @@ import (
 	"recursiveai.org/go/oneui"
 	"recursiveai.org/go/oneui/changeset"
 	"recursiveai.org/go/oneui/dom"
+	"recursiveai.org/go/oneui/rt"
 )
 
 func TestListenersAreRefCountedPerNodeAndType(t *testing.T) {
@@ -67,7 +68,7 @@ func TestListenersAreRefCountedPerNodeAndType(t *testing.T) {
 func TestEventWithNoListenerIsReported(t *testing.T) {
 	var got []error
 	d := dom.New()
-	ctx := oneui.New(d, oneui.WithDiagnostics(func(e error) { got = append(got, e) }))
+	ctx := oneui.New(d, oneui.WithErrorHandler(func(e error) { got = append(got, e) }))
 	ctx.Dispatch(2, &oneui.Event{Type: "click"})
 	if len(got) != 1 || !strings.Contains(got[0].Error(), "no listener") {
 		t.Fatalf("diagnostics: %v", got)
@@ -145,9 +146,6 @@ func TestTimersNeedAScheduler(t *testing.T) {
 	if _, err := ctx.SetTimeout(time.Second, func() {}); !errors.Is(err, oneui.ErrNoScheduler) || !errors.Is(err, oneui.ErrInvalidOperation) {
 		t.Fatalf("err = %v", err)
 	}
-	if ctx.HasScheduler() {
-		t.Fatal("HasScheduler")
-	}
 }
 
 func TestComponentTimersStopOnUnmount(t *testing.T) {
@@ -175,13 +173,13 @@ type parent struct {
 	log  *[]string
 }
 
-func (p *parent) Build(par, before oneui.Node) {
+func (p *parent) Build(par, before oneui.NodeID) {
 	ctx := p.Context()
 	box := ctx.CreateElement("div")
 	for i := 0; i < 2; i++ {
 		k := &counter{}
 		p.kids = append(p.kids, k)
-		if err := p.Mount(k, box, 0); err != nil {
+		if err := p.Mount(box, k, oneui.Append); err != nil {
 			panic(err)
 		}
 	}
@@ -229,7 +227,7 @@ func TestMountErrors(t *testing.T) {
 		t.Fatalf("second mount: %v", err)
 	}
 	var loose counter
-	if err := loose.Mount(&counter{}, oneui.Root, 0); !errors.Is(err, oneui.ErrInvalidOperation) {
+	if err := loose.Mount(oneui.Root, &counter{}, oneui.Append); !errors.Is(err, oneui.ErrInvalidOperation) {
 		t.Fatalf("mount child of an unmounted parent: %v", err)
 	}
 	if _, err := loose.SetTimeout(time.Second, func() {}); !errors.Is(err, oneui.ErrInvalidOperation) {
@@ -272,9 +270,6 @@ func TestQueriesCommitFirstAndGuardReentrancy(t *testing.T) {
 	}
 	// With no queries the answer is ErrNoQueries.
 	ctx.SetQueries(nil)
-	if ctx.HasQueries() {
-		t.Fatal("HasQueries")
-	}
 	if _, err := ctx.ViewportSize(); !errors.Is(err, oneui.ErrNoQueries) {
 		t.Fatalf("no queries: %v", err)
 	}
@@ -285,7 +280,7 @@ type reentrant struct {
 	buildErr, updateErr error
 }
 
-func (r *reentrant) Build(par, before oneui.Node) {
+func (r *reentrant) Build(par, before oneui.NodeID) {
 	_, _, r.buildErr = r.Context().Rect(par)
 }
 func (r *reentrant) Update(uint64) { _, r.updateErr = r.Context().ViewportSize() }
@@ -309,7 +304,7 @@ func TestCommitFromAfterCommitCallback(t *testing.T) {
 
 func TestRefs(t *testing.T) {
 	d, ctx := newDoc(t)
-	var r oneui.Ref
+	var r oneui.ElementRef
 	if err := r.Focus(); !errors.Is(err, oneui.ErrUnbound) || !errors.Is(err, oneui.ErrInvalidOperation) {
 		t.Fatalf("unbound: %v", err)
 	}
@@ -351,7 +346,7 @@ func TestRefs(t *testing.T) {
 func TestSinkErrorsAreReportedNotLost(t *testing.T) {
 	d := dom.New()
 	var diag []error
-	ctx := oneui.New(d, oneui.WithDiagnostics(func(e error) { diag = append(diag, e) }))
+	ctx := oneui.New(d, oneui.WithErrorHandler(func(e error) { diag = append(diag, e) }))
 	ctx.SetText(99, "x") // an unknown node
 	if err := ctx.Err(); !errors.Is(err, changeset.ErrChangeSet) {
 		t.Fatalf("Err = %v", err)
@@ -387,7 +382,7 @@ func TestEventsRaisedWhileApplyingAreDeliveredAfter(t *testing.T) {
 func TestRunawayUpdatesAreCutOff(t *testing.T) {
 	d := dom.New()
 	var diag []error
-	ctx := oneui.New(d, oneui.WithDiagnostics(func(e error) { diag = append(diag, e) }))
+	ctx := oneui.New(d, oneui.WithErrorHandler(func(e error) { diag = append(diag, e) }))
 	r := &runaway{}
 	_ = ctx.Mount(r)
 	r.Invalidate(0)
@@ -398,8 +393,8 @@ func TestRunawayUpdatesAreCutOff(t *testing.T) {
 
 type runaway struct{ oneui.Base }
 
-func (r *runaway) Build(par, before oneui.Node) {}
-func (r *runaway) Update(uint64)                { r.Invalidate(0) }
+func (r *runaway) Build(par, before oneui.NodeID) {}
+func (r *runaway) Update(uint64)                  { r.Invalidate(0) }
 
 func TestHandlerPanicLeavesTheContextUsable(t *testing.T) {
 	d, ctx := newDoc(t)
@@ -416,9 +411,6 @@ func TestHandlerPanicLeavesTheContextUsable(t *testing.T) {
 		}()
 		_ = d.Click("i")
 	}()
-	if ctx.InBatch() {
-		t.Fatal("batch left open by a panic")
-	}
 	c.SetCount(4)
 	if !strings.Contains(d.HTML(), "Clicked 4") {
 		t.Fatalf("context unusable after a panic: %s", d.HTML())
@@ -446,7 +438,7 @@ func TestFormat(t *testing.T) {
 		{nil, ""}, {"s", "s"}, {true, "true"}, {false, "false"}, {42, "42"}, {int8(-3), "-3"}, {int64(1) << 40, "1099511627776"}, {uint16(7), "7"},
 		{1.5, "1.5"}, {float32(0.1), "0.1"}, {100.0, "100"}, {1e21, "1e+21"}, {errors.New("e"), "e"}, {time.Second, "1s"}, {[]int{1, 2}, "[1 2]"},
 	} {
-		if got := oneui.Format(tc.in); got != tc.want {
+		if got := rt.Format(tc.in); got != tc.want {
 			t.Errorf("Format(%v) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
@@ -480,24 +472,24 @@ func TestStableRows(t *testing.T) {
 // rowList is what generated code does for <template each key>: a ul with keyed li rows.
 type rowList struct {
 	oneui.Base
-	ul   oneui.Node
-	rows *oneui.Rows[int, oneui.Node]
+	ul   oneui.NodeID
+	rows *oneui.Rows[int, oneui.NodeID]
 	keys []int
 }
 
-func (r *rowList) Build(parent, before oneui.Node) {
+func (r *rowList) Build(parent, before oneui.NodeID) {
 	ctx := r.Context()
 	r.ul = ctx.CreateElement("ul")
-	r.rows = oneui.NewRows(oneui.RowOps[int, oneui.Node]{
-		Create: func(i, k int, before oneui.Node) oneui.Node {
+	r.rows = oneui.NewRows(oneui.RowOps[int, oneui.NodeID]{
+		Create: func(i, k int, before oneui.NodeID) oneui.NodeID {
 			li := ctx.CreateElement("li")
 			ctx.SetAttribute(li, "data-k", strconv.Itoa(k))
 			ctx.Insert(r.ul, li, before)
 			return li
 		},
-		Move:   func(li oneui.Node, before oneui.Node) { ctx.Move(r.ul, li, before) },
-		Remove: func(li oneui.Node) { ctx.Remove(li) },
-		First:  func(li oneui.Node) oneui.Node { return li },
+		Move:   func(li oneui.NodeID, before oneui.NodeID) { ctx.Move(r.ul, li, before) },
+		Remove: func(li oneui.NodeID) { ctx.Remove(li) },
+		First:  func(li oneui.NodeID) oneui.NodeID { return li },
 	}, 0)
 	_ = r.rows.Sync(r.keys)
 	ctx.Insert(parent, r.ul, before)
@@ -618,7 +610,7 @@ func TestLoopRunsPostedWorkAndTimersOnOneGoroutine(t *testing.T) {
 	l3 := oneui.NewLoop()
 	ran := false
 	cancelTimer := l3.Schedule(time.Millisecond, func() { ran = true })
-	cancelTimer()
+	cancelTimer.Stop()
 	time.Sleep(20 * time.Millisecond)
 	l3.Post(func() { l3.Stop() })
 	_ = l3.Run(context.Background())
@@ -630,11 +622,11 @@ func TestLoopRunsPostedWorkAndTimersOnOneGoroutine(t *testing.T) {
 func TestLargeChurnReleasesNodeTracking(t *testing.T) {
 	_, ctx := newDoc(t)
 	for i := 0; i < 5000; i++ {
-		ctx.BeginBatch()
-		n := ctx.CreateElement("i")
-		ctx.Insert(oneui.Root, n, 0)
-		ctx.Remove(n)
-		ctx.EndBatch()
+		ctx.Batch(func() {
+			n := ctx.CreateElement("i")
+			ctx.Insert(oneui.Root, n, oneui.Append)
+			ctx.Remove(n)
+		})
 	}
 	if err := ctx.Err(); err != nil {
 		t.Fatal(err)
@@ -792,20 +784,20 @@ type hooks struct {
 	log *[]string
 }
 
-func (h *hooks) Build(par, before oneui.Node) {
-	h.SetAux(42)
+func (h *hooks) Build(par, before oneui.NodeID) {
+	h.SetRuntime(42)
 	h.AtDispose(func() { *h.log = append(*h.log, "atdispose") })
 	h.AtDispose(func() { *h.log = append(*h.log, "second") })
 }
 func (h *hooks) Update(uint64) {}
 func (h *hooks) OnDisposed()   { *h.log = append(*h.log, "disposed") }
 
-func TestAuxAtDisposeReportAndAliases(t *testing.T) {
+func TestRuntimeSlotAtDisposeAndReport(t *testing.T) {
 	_, ctx := newDoc(t)
 	var log []string
 	h := &hooks{log: &log}
 	_ = ctx.Mount(h)
-	if h.Aux() != 42 {
+	if h.Runtime() != 42 {
 		t.Fatal("aux")
 	}
 	_ = ctx.Unmount(h)
@@ -815,10 +807,5 @@ func TestAuxAtDisposeReportAndAliases(t *testing.T) {
 	ctx.Report(errors.New("boom"))
 	if err := ctx.Err(); err == nil || err.Error() != "boom" {
 		t.Fatal(err)
-	}
-	var m oneui.MouseEvent = oneui.Event{DeltaY: 3}
-	var k oneui.KeyboardEvent = m
-	if k.DeltaY != 3 {
-		t.Fatal("alias")
 	}
 }

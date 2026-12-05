@@ -1,4 +1,4 @@
-package gen
+package compiler
 
 import "strings"
 
@@ -120,23 +120,24 @@ var svgPresentation = words(`alignment-baseline baseline-shift clip clip-path cl
 // svgCommon are the attributes every SVG element takes besides the presentation ones.
 var svgCommon = words("class id style tabindex role lang xml:space ref")
 
-// eventPayload maps each DOM event the template may listen for to its payload type.
+// eventPayload maps each DOM event the template may listen for to its payload type (always
+// oneui.Event; the table is also the list of events a template may name).
 var eventPayload = func() map[string]string {
 	m := map[string]string{}
 	for _, e := range strings.Fields("click dblclick auxclick contextmenu mousedown mouseup mousemove mouseenter mouseleave mouseover mouseout wheel pointerdown pointerup pointermove pointerenter pointerleave pointerover pointerout pointercancel") {
-		m[e] = "MouseEvent"
+		m[e] = "Event"
 	}
 	for _, e := range strings.Fields("keydown keyup keypress") {
-		m[e] = "KeyboardEvent"
+		m[e] = "Event"
 	}
 	for _, e := range strings.Fields("input change") {
-		m[e] = "InputEvent"
+		m[e] = "Event"
 	}
 	for _, e := range strings.Fields("focus blur focusin focusout") {
-		m[e] = "FocusEvent"
+		m[e] = "Event"
 	}
 	for _, e := range strings.Fields("scroll submit reset select load error toggle resize copy cut paste dragstart drag dragend dragenter dragleave dragover drop touchstart touchmove touchend touchcancel animationstart animationend animationiteration transitionend invalid close cancel") {
-		m[e] = "DomEvent"
+		m[e] = "Event"
 	}
 	return m
 }()

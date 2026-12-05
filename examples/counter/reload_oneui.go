@@ -8,7 +8,7 @@ import (
 	"embed"
 
 	"recursiveai.org/go/oneui"
-	"recursiveai.org/go/oneui/reload"
+	"recursiveai.org/go/oneui/rt/reload"
 )
 
 // The package's own sources, for checking a reloaded template.
@@ -27,7 +27,7 @@ func init() {
 }
 
 // Build creates the nodes of Counter from its template, which can be reloaded.
-func (c *Counter) Build(parent, before oneui.Node) { reload.Build(c, "Counter", parent, before) }
+func (c *Counter) Build(parent, before oneui.NodeID) { reload.Build(c, "Counter", parent, before) }
 
 // Update brings the nodes bound to the state in dirty up to date.
 func (c *Counter) Update(dirty uint64) { reload.Update(c, dirty) }
