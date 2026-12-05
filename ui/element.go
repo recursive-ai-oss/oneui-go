@@ -43,17 +43,16 @@ func ParseEventKind(s string) (EventKind, error) {
 // Text for text input and composition (with Start and End for the
 // selection inside the preedit), and Direction for navigation.
 type Event struct {
-	Kind             EventKind
-	X, Y             float64
-	Button           int
-	DeltaX, DeltaY   float64
-	Key              string
-	Mods             KeyModifiers
-	Repeat           bool
-	Text             string
-	Start, End       int
-	Direction        NavDirection
-	consumed, hasKey bool
+	Kind           EventKind
+	X, Y           float64
+	Button         int
+	DeltaX, DeltaY float64
+	Key            string
+	Mods           KeyModifiers
+	Repeat         bool
+	Text           string
+	Start, End     int
+	Direction      NavDirection
 }
 
 // Handler receives an event that bubbles from its target. target is the
@@ -122,10 +121,8 @@ type Element struct {
 	imgW, imgH  float64
 	pixelated   bool
 	caretArea   func() (Rect, bool)
-	textTarget  bool
 	tag         any
 	computed    *ComputedStyle
-	matched     []rule
 	bounds, abs Rect
 	scrollX     float64
 	scrollY     float64
