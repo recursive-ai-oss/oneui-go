@@ -200,3 +200,36 @@ geomean                                    ²
 - **Generate (d): oneui is faster than templ with its gofmt step** (1.5 times at one section, 1.9 times at twenty) and does more checking. templ without gofmt is 2.6 times faster than oneui.
 - **Render (a): oneui is behind templ.** Mounting 1,000 rows into the reference document and serialising it takes 4.3 ms against templ's 0.54 ms (8 times); the change set alone takes 1.6 ms cold and 0.9 ms warm (3 and 1.7 times). It is ahead of go-app only when the work is compared warm without the document (0.9 ms against 1.15 ms for building go-app's tree). Where the time goes: the mount creates the retained nodes that later updates patch, about 25 allocations per row, 4.6 MB of allocation per cold mount against templ's 0.39 MB. In the profile the append of recorded changes (`Context.record`) is 62% of the bytes, because a new context grows its change buffers from empty; the warm rows show the cost without that growth.
 - **Update scales with the list, not the change.** One changed row in 1,000 costs 0.15 ms and 3.8k allocations: the keyed block re-evaluates every row's bindings (per row a `Scope.Nodes` slice and two integer-to-string conversions in the profile). Skipping unchanged rows would cut it; it is left as a follow-up.
+
+## After the render and update changes (indicative)
+
+The library changed after the first group above: change buffers swap instead of copying, each row and each binding takes one allocation, an each block skips the rows whose item (a value type) and index did not change, a list whose keys did not change skips the reconcile, and the reference document keeps nodes in a dense table. The tables compare the library before and after (`old` and `new`) on one 4-core heavy lease (not a bench lease: the machine also runs other work and its jobs run at low priority, so absolute times are noisier and slower than the table above; the ratio between `old` and `new` and between libraries in the same run is what counts). Two rounds of three counts, interleaved old and new. Indicative, not publishable.
+
+```
+                              │      old      │                 new                 │
+                              │    sec/op     │    sec/op     vs base               │
+Render/oneui-changeset-4        2153.3µ ± 25%   857.7µ ± 16%  -60.17% (p=0.002 n=6)
+Render/oneui-dom-4               3.993m ± 11%   2.346m ± 13%  -41.24% (p=0.002 n=6)
+Render/oneui-dom-html-4          5.317m ± 21%   3.450m ±  6%  -35.11% (p=0.002 n=6)
+Render/oneui-changeset-warm-4   1085.5µ ± 18%   728.9µ ± 14%  -32.85% (p=0.002 n=6)
+Render/oneui-dom-warm-4          2.026m ±  9%   1.544m ± 16%  -23.75% (p=0.002 n=6)
+Render/templ-4                   802.9µ ± 14%   644.0µ ± 15%  -19.80% (p=0.026 n=6)
+Render/goapp-tree-4              1.111m ±  5%   1.010m ± 22%        ~ (p=0.065 n=6)
+Render/goapp-html-4              1.580m ± 29%   1.610m ± 16%        ~ (p=0.699 n=6)
+UpdateOne/oneui-changeset-4     194.05µ ± 16%   19.62µ ± 12%  -89.89% (p=0.002 n=6)
+UpdateOne/oneui-dom-4           172.78µ ± 13%   21.24µ ±  9%  -87.71% (p=0.002 n=6)
+UpdateOne/templ-4                658.3µ ± 16%   754.1µ ± 12%        ~ (p=0.065 n=6)
+UpdateOne/goapp-rerender-4       1.598m ± 26%   1.646m ± 16%        ~ (p=0.937 n=6)
+UpdateAll/oneui-changeset-4      263.2µ ±  7%   157.6µ ± 10%  -40.10% (p=0.002 n=6)
+UpdateAll/oneui-dom-4            307.2µ ±  6%   183.1µ ± 28%  -40.40% (p=0.002 n=6)
+UpdateAll/templ-4                679.4µ ±  7%   807.3µ ± 30%        ~ (p=0.394 n=6)
+UpdateAll/goapp-rerender-4       1.556m ± 15%   1.909m ± 23%        ~ (p=0.093 n=6)
+geomean                          948.2µ         585.0µ        -38.30%
+```
+
+Allocations per operation, `old` to `new`: render 27.6k to 14.8k change-set only (templ 13.1k), update one row 3,822 to 7, update every row 3,839 to 2,823.
+
+- **Update one row:** 194 µs to 19.6 µs (10 times), 38 times faster than templ's re-render in the same run, 17 bytes to the client.
+- **Update every row:** 263 µs to 158 µs, 5 times faster than templ.
+- **Render, component work (`oneui-changeset-warm`, a long-lived context):** 1.09 ms to 0.73 ms, 1.1 times templ in the same run. Cold (new context each time) 2.15 ms to 0.86 ms, 1.3 times templ.
+- **Render to HTML through the reference document:** 5.3 ms to 3.5 ms, still 5.4 times templ.

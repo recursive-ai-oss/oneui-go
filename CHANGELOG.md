@@ -4,6 +4,10 @@
 
 The API as it stands for 1.0.
 
+### Performance
+
+- Mounting a list roughly halves its allocations and time, and updating one row of a long keyed list no longer visits the others: a row whose item (a value type) and index are unchanged skips its row bindings, and a list whose keys did not change skips the reconcile. Rows and bindings take one allocation each, the context swaps its two change buffers instead of copying, and the reference document keeps nodes in a dense table. No API or protocol change.
+
 ### Packages
 
 - `oneui`: the component runtime. `Component` is sealed on purpose: embed `Base` and implement `Build` and `Update`.
