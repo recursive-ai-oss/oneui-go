@@ -157,7 +157,7 @@ func escAttr(sb *strings.Builder, s string) {
 // nodes: class list first, then attributes, inline style properties and DOM
 // properties (written as .name="value"), each group sorted by name; void
 // elements have no end tag; text and attribute values are escaped. It is the
-// form the family's kit compares.
+// form the OneApp conformance kit compares.
 func (d *Document) HTML() string { return d.root.innerHTML(false) }
 
 // HTML returns the canonical serialisation of n and its subtree (see

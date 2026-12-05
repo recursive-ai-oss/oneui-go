@@ -91,6 +91,9 @@ type Base struct {
 	timers   []*Timer
 }
 
+// base seals [Component]: only types that embed Base implement it.
+//
+//lint:ignore U1000 called through the Component interface
 func (b *Base) base() *Base { return b }
 
 // Context returns the context the component is mounted in, or nil before it

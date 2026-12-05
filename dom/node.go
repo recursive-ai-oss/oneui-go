@@ -65,8 +65,6 @@ type Node struct {
 	listen   []string
 	box      *changeset.Rect
 	metrics  *changeset.ScrollMetrics
-	scrollL  float64
-	scrollT  float64
 }
 
 // ID returns the node's id. The root container has id [changeset.Root].

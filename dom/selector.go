@@ -541,19 +541,14 @@ func (m *matcher) chain(cs *complexSel, idx int, n *Node) bool {
 		if n.parent == nil {
 			break
 		}
-		sibs := n.parent.elementChildren()
-		pos := 0
-		for i, x := range sibs {
-			if x == n {
-				pos = i
-				break
+		kids := n.parent.children
+		for i := n.indexInParent() - 1; i >= 0 && !ok; i-- {
+			if kids[i].tag == "" {
+				continue
 			}
-		}
-		if cs.combs[idx] == '+' {
-			ok = pos > 0 && m.chain(cs, idx-1, sibs[pos-1])
-		} else {
-			for i := pos - 1; i >= 0 && !ok; i-- {
-				ok = m.chain(cs, idx-1, sibs[i])
+			ok = m.chain(cs, idx-1, kids[i])
+			if cs.combs[idx] == '+' {
+				break
 			}
 		}
 	}
@@ -600,41 +595,22 @@ func (m *matcher) simple(s *simple, n *Node) bool {
 		return n.HasClass(s.name)
 	case sAttr:
 		return matchAttr(s, n)
-	case sFirstChild, sLastChild, sOnlyChild:
-		sibs := siblingsOf(n)
-		switch s.kind {
-		case sFirstChild:
-			return sibs[0] == n
-		case sLastChild:
-			return sibs[len(sibs)-1] == n
-		}
-		return len(sibs) == 1
-	case sFirstType, sLastType, sOnlyType:
-		sibs := sameType(n)
-		switch s.kind {
-		case sFirstType:
-			return sibs[0] == n
-		case sLastType:
-			return sibs[len(sibs)-1] == n
-		}
-		return len(sibs) == 1
-	case sNth, sNthLast, sNthType, sNthLastType:
-		var sibs []*Node
-		if s.kind == sNth || s.kind == sNthLast {
-			sibs = siblingsOf(n)
-		} else {
-			sibs = sameType(n)
-		}
-		pos := 0
-		for i, x := range sibs {
-			if x == n {
-				pos = i + 1
-			}
-		}
-		if s.kind == sNthLast || s.kind == sNthLastType {
-			pos = len(sibs) - pos + 1
-		}
-		return nthMatch(s.a, s.b, pos)
+	case sFirstChild:
+		return firstElem(n.parent, n, false) == n
+	case sLastChild:
+		return lastElem(n.parent, n, false) == n
+	case sOnlyChild:
+		return firstElem(n.parent, n, false) == n && lastElem(n.parent, n, false) == n
+	case sFirstType:
+		return firstElem(n.parent, n, true) == n
+	case sLastType:
+		return lastElem(n.parent, n, true) == n
+	case sOnlyType:
+		return firstElem(n.parent, n, true) == n && lastElem(n.parent, n, true) == n
+	case sNth, sNthType:
+		return nthMatch(s.a, s.b, position(n, s.kind == sNthType, false))
+	case sNthLast, sNthLastType:
+		return nthMatch(s.a, s.b, position(n, s.kind == sNthLastType, true))
 	case sEmpty:
 		for _, c := range n.children {
 			if c.tag != "" || c.data != "" {
@@ -658,21 +634,61 @@ func (m *matcher) simple(s *simple, n *Node) bool {
 	return false
 }
 
-func siblingsOf(n *Node) []*Node {
-	if n.parent == nil {
-		return []*Node{n}
+// A node with no parent is its own only sibling.
+func firstElem(p, like *Node, ofType bool) *Node {
+	if p == nil {
+		return like
 	}
-	return n.parent.elementChildren()
-}
-
-func sameType(n *Node) []*Node {
-	var out []*Node
-	for _, x := range siblingsOf(n) {
-		if x.tag == n.tag && x.ns == n.ns {
-			out = append(out, x)
+	for _, c := range p.children {
+		if c.tag != "" && (!ofType || (c.tag == like.tag && c.ns == like.ns)) {
+			return c
 		}
 	}
-	return out
+	return nil
+}
+
+func lastElem(p, like *Node, ofType bool) *Node {
+	if p == nil {
+		return like
+	}
+	for i := len(p.children) - 1; i >= 0; i-- {
+		c := p.children[i]
+		if c.tag != "" && (!ofType || (c.tag == like.tag && c.ns == like.ns)) {
+			return c
+		}
+	}
+	return nil
+}
+
+// position is n's 1-based place among its element siblings (of its type when
+// ofType), counted from the end when fromEnd.
+func position(n *Node, ofType, fromEnd bool) int {
+	p := n.parent
+	if p == nil {
+		return 1
+	}
+	pos := 0
+	count := func(c *Node) {
+		if c.tag != "" && (!ofType || (c.tag == n.tag && c.ns == n.ns)) {
+			pos++
+		}
+	}
+	if fromEnd {
+		for i := len(p.children) - 1; i >= 0; i-- {
+			count(p.children[i])
+			if p.children[i] == n {
+				break
+			}
+		}
+	} else {
+		for _, c := range p.children {
+			count(c)
+			if c == n {
+				break
+			}
+		}
+	}
+	return pos
 }
 
 func nthMatch(a, b, pos int) bool {

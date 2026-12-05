@@ -8,7 +8,7 @@
 // the sink owns. A node is created detached before anything mentions it, and
 // an [Insert] of a subtree always comes after the creation of every node in it.
 //
-// Two encodings are provided: JSON (the shape used across the family's test
+// Two encodings are provided: JSON (the shape used across the OneApp conformance
 // kit and by bridges, see [ChangeSet.MarshalJSON]) and a compact binary form
 // ([ChangeSet.AppendBinary], [DecodeBinary]). Both decoders treat their input
 // as untrusted: sizes, counts and string lengths are bounded by [Limits] and a
