@@ -1,6 +1,6 @@
 # Results
 
-Method and what each row measures: `METHOD.md`. These are the numbers of one `class: bench` lease (the whole machine, alone), measured on commit `dea798c`. Each group ran as its own job, six counts, and `benchstat` over all of them follows. The correctness check (`TestOutputsAgree`) passed first in every job.
+Method and what each row measures: `METHOD.md`. These are the numbers of one session with the whole machine to the benchmark alone, measured on commit `dea798c`. Each group ran as its own job, six counts, and `benchstat` over all of them follows. The correctness check (`TestOutputsAgree`) passed first in every job.
 
 ## Machine
 
@@ -173,22 +173,22 @@ geomean                                           ¹
 
 ## Fuzz
 
-Each target ran 5 minutes with 4 workers (`bench/fuzz.sh 5m`), two targets one after the other per 4-core heavy lease, on commit `54e6eb2`. 0 crashers in any: no new file appeared under a `testdata/fuzz` directory and no log held a failure. The exec count is the last figure the fuzzer printed (it prints it only when it finds something new, so it is a lower bound of the total); new corpus entries are the "new interesting" count of the run. `FuzzRenderHTML` is a differential target: random text, class and style inputs through `RenderHTML` against a mount (after the normalisation in `internal/htmlnorm`). `FuzzGraphemeBreaks` checks structural properties of the cluster breaker.
+Each target ran 5 minutes with 4 workers (`bench/fuzz.sh 5m`), two targets one after the other on 4 cores, on commit `54e6eb2`. 0 crashers in any: no new file appeared under a `testdata/fuzz` directory and no log held a failure. The exec count is the last figure the fuzzer printed (it prints it only when it finds something new, so it is a lower bound of the total); new corpus entries are the "new interesting" count of the run. `FuzzRenderHTML` is a differential target: random text, class and style inputs through `RenderHTML` against a mount (after the normalisation in `internal/htmlnorm`). `FuzzGraphemeBreaks` checks structural properties of the cluster breaker.
 
-| Target | Job | Duration | Workers | Execs (last line) | New corpus entries | Crashers |
-|---|---|---:|---:|---:|---:|---:|
-| FuzzParse | `j_646v0ata98` | 5 m | 4 | 36,679,666 | 357 | 0 |
-| FuzzParseCSS | `j_646v0ata98` | 5 m | 4 | 20,101,996 | 400 | 0 |
-| FuzzDecodeBinary | `j_6rhbasw5p3` | 5 m | 4 | 57,203,809 | 84 | 0 |
-| FuzzDecodeJSON | `j_6rhbasw5p3` | 5 m | 4 | 44,127,154 | 371 | 0 |
-| FuzzDecodeEvent | `j_n1257768td` | 5 m | 4 | 37,627,327 | 392 | 0 |
-| FuzzCompile | `j_n1257768td` | 5 m | 4 | 37,178,009 | 609 | 0 |
-| FuzzApply | `j_tpj2493dct` | 5 m | 4 | 39,012,222 | 380 | 0 |
-| FuzzRenderHTML | `j_tpj2493dct` | 5 m | 4 | 2,522,071 | 180 | 0 |
-| FuzzStyleSheetRule | `j_m3mvcm9kdy` | 5 m | 4 | 19,394,273 | 425 | 0 |
-| FuzzParseLength | `j_m3mvcm9kdy` | 5 m | 4 | 37,385,526 | 43 | 0 |
-| FuzzParseEasing | `j_c14cqrrj25` | 5 m | 4 | 35,301,793 | 324 | 0 |
-| FuzzHex | `j_c14cqrrj25` | 5 m | 4 | 36,043,119 | 176 | 0 |
-| FuzzGraphemeBreaks | `j_k16a0hsec7` | 5 m | 4 | 229,054 | 202 | 0 |
+| Target | Duration | Workers | Execs (last line) | New corpus entries | Crashers |
+|---|---:|---:|---:|---:|---:|
+| FuzzParse | 5 m | 4 | 36,679,666 | 357 | 0 |
+| FuzzParseCSS | 5 m | 4 | 20,101,996 | 400 | 0 |
+| FuzzDecodeBinary | 5 m | 4 | 57,203,809 | 84 | 0 |
+| FuzzDecodeJSON | 5 m | 4 | 44,127,154 | 371 | 0 |
+| FuzzDecodeEvent | 5 m | 4 | 37,627,327 | 392 | 0 |
+| FuzzCompile | 5 m | 4 | 37,178,009 | 609 | 0 |
+| FuzzApply | 5 m | 4 | 39,012,222 | 380 | 0 |
+| FuzzRenderHTML | 5 m | 4 | 2,522,071 | 180 | 0 |
+| FuzzStyleSheetRule | 5 m | 4 | 19,394,273 | 425 | 0 |
+| FuzzParseLength | 5 m | 4 | 37,385,526 | 43 | 0 |
+| FuzzParseEasing | 5 m | 4 | 35,301,793 | 324 | 0 |
+| FuzzHex | 5 m | 4 | 36,043,119 | 176 | 0 |
+| FuzzGraphemeBreaks | 5 m | 4 | 229,054 | 202 | 0 |
 
-Earlier short runs (90 s and 48 s per target, jobs `j_94m8jfg2ng` and `j_k1b86kb7qf`) also found nothing.
+Earlier short runs (90 s and 48 s per target) also found nothing.
