@@ -137,18 +137,16 @@ func (t *Tree) contentSize(e *Element, cw, ch float64) (float64, float64) {
 }
 
 type fitem struct {
-	e              *Element
-	in             boxInsets
-	base, hyp, min float64
-	max            float64
-	main, cross    float64 // final border-box sizes
-	crossStyle     float64 // definite cross border-box size from style, or -1
-	frozen         bool
-	grow, shrink   float64
-	pos, crossPos  float64
-	autoMainM      int
-	crossAuto      bool
-	outerCross     float64
+	e             *Element
+	in            boxInsets
+	base, hyp     float64
+	main, cross   float64 // final border-box sizes
+	crossStyle    float64 // definite cross border-box size from style, or -1
+	frozen        bool
+	grow, shrink  float64
+	pos, crossPos float64
+	crossAuto     bool
+	outerCross    float64
 }
 
 type fline struct {
@@ -156,7 +154,6 @@ type fline struct {
 	mainUsed float64
 	cross    float64
 	crossPos float64
-	free     float64
 }
 
 // flexLayout lays out the children of e inside a content box of cw by ch
@@ -206,9 +203,6 @@ func (t *Tree) flexLayout(e *Element, cw, ch float64, apply bool) (float64, floa
 		it.in = t.insetsOf(c, ref)
 		pbM, pbC := it.in.pb(row), it.in.pb(!row)
 		mM, mC := it.in.margin(row), it.in.margin(!row)
-		mainLen, crossLen := Width, Height
-		_ = mainLen
-		_ = crossLen
 		wP, hP := pWidth, pHeight
 		mainP, crossP := wP, hP
 		if !row {
@@ -234,12 +228,11 @@ func (t *Tree) flexLayout(e *Element, cw, ch float64, apply bool) (float64, floa
 		} else if v, ok := t.borderBox(c, cs0(c, mainP), mainSize, pbM); ok {
 			base = v
 		} else {
-			var mw, mh float64
 			if row {
-				mw, mh = t.contentSize(c, indefinite, crossInner)
+				mw, _ := t.contentSize(c, indefinite, crossInner)
 				base = mw + pbM
 			} else {
-				mw, mh = t.contentSize(c, crossInner, indefinite)
+				_, mh := t.contentSize(c, crossInner, indefinite)
 				base = mh + pbM
 			}
 		}
@@ -338,7 +331,7 @@ func (t *Tree) flexLayout(e *Element, cw, ch float64, apply bool) (float64, floa
 				}
 				pbM := it.in.pb(row)
 				cl := t.clampBox(it.e, math.Max(tgt, pbM), row, mainSize, pbM)
-				viol[i] = cl - math.Max(tgt, pbM) + math.Max(tgt, pbM) - tgt
+				viol[i] = cl - tgt
 				total += viol[i]
 				it.main = cl
 			}

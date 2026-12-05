@@ -196,13 +196,12 @@ func (n *tweenNode) kill() {
 // TweenSet owns running tweens and advances them together. The zero value
 // is ready to use. A TweenSet is not safe for concurrent use.
 type TweenSet struct {
-	nextID    int64
-	time      float64
-	scale     float64
-	scaleSet  bool
-	paused    bool
-	active    []*tweenNode
-	advancing bool
+	nextID   int64
+	time     float64
+	scale    float64
+	scaleSet bool
+	paused   bool
+	active   []*tweenNode
 }
 
 // NewTweenSet returns an empty set with time scale 1.
