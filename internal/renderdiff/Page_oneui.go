@@ -143,9 +143,11 @@ func (c *Page) SetNames(v []string) {
 func (c *Page) NotifyNamesChanged() { c.Invalidate(bitPageNames) }
 
 // RenderHTML writes the markup of Page for its current state to w, without creating nodes or
-// change sets: first paint and server-side rendering. The output is the canonical serialisation
-// of the document a mount builds (see oneui/dom). Lifecycle callbacks do not run, stylesheets and
-// event handlers are not part of the markup, and a keyed list is not checked for duplicate keys.
+// change sets: first paint and server-side rendering. It is the primary way to render; the root
+// function RenderHTML(w, c) of package oneui does the same for a Component held as an interface. See
+// HTMLRenderer in that package for what the markup contains and when to mount instead. On error the output
+// is incomplete and the error is the first one w returned. It must not run while a setter of the
+// same component runs.
 func (c *Page) RenderHTML(w io.Writer) error {
 	h, outer := rt.NewHTML(w)
 	h.Raw("<main")
@@ -193,21 +195,21 @@ func (c *Page) RenderHTML(w io.Writer) error {
 	if c.Open {
 		h.Raw(" disabled=\"\"")
 	}
-	h.Raw(" .value=\"")
+	h.Raw(" value=\"")
 	h.Attr(c.Title)
 	h.Raw("\"><input data-oui-b118bfc0=\"\" type=\"checkbox\"")
 	if c.On {
-		h.Raw(" .checked=\"true\"")
-	} else {
-		h.Raw(" .checked=\"false\"")
+		h.Raw(" checked")
 	}
-	h.Raw("><input data-oui-b118bfc0=\"\" .value=\"")
+	h.Raw("><input data-oui-b118bfc0=\"\" value=\"")
 	h.Int(c.Count)
-	h.Raw("\"><input data-oui-b118bfc0=\"\" .value=\"")
+	h.Raw("\"><input data-oui-b118bfc0=\"\" value=\"")
 	h.Attr(rt.Format(c.Ratio))
-	h.Raw("\"><input data-oui-b118bfc0=\"\" .value=\"")
+	h.Raw("\"><input data-oui-b118bfc0=\"\" value=\"")
 	h.Attr(rt.Format(c.Big))
-	h.Raw("\"><br data-oui-b118bfc0=\"\">")
+	h.Raw("\"><textarea data-oui-b118bfc0=\"\">")
+	h.Text(c.Extra)
+	h.Raw("</textarea><select data-oui-b118bfc0=\"\"><option data-oui-b118bfc0=\"\">a</option></select><br data-oui-b118bfc0=\"\">")
 	if c.Count == 0 {
 		h.Raw("zero")
 	} else if c.Count == 1 {

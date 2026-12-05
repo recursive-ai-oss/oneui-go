@@ -12,6 +12,11 @@ import (
 // HTML is the writer behind the RenderHTML method generated for each component. It buffers markup,
 // escapes bound values and keeps the first write error. It is an io.Writer so that a component
 // rendered inside another is handed the same HTML and writes into the same buffer.
+//
+// An HTML is valid only between the [NewHTML] that returned it with outer true and the matching
+// [HTML.Close]; do not keep it, share it between goroutines or wrap it in another writer (a wrapper
+// is not recognised as a nested render and the child would flush on its own). Its buffers come from
+// a pool, so concurrent renders of different components are safe.
 type HTML struct {
 	w   io.Writer
 	buf []byte
@@ -66,7 +71,8 @@ func (h *HTML) room() {
 	}
 }
 
-// Write implements io.Writer for nested rendering: p is trusted markup.
+// Write implements io.Writer for nested rendering: p is trusted markup. It is for the generated
+// RenderHTML of a child component; see the lifetime rules on [HTML].
 func (h *HTML) Write(p []byte) (int, error) {
 	h.buf = append(h.buf, p...)
 	h.room()
@@ -80,7 +86,7 @@ func (h *HTML) Raw(s string) {
 }
 
 // Text writes s as character data: & < > are escaped (HTML Standard, "Serializing HTML fragments",
-// escaping a string).
+// escaping a string), except that U+00A0 is written as the character and not as &nbsp;.
 func (h *HTML) Text(s string) {
 	start := 0
 	for i := 0; i < len(s); i++ {
@@ -103,7 +109,8 @@ func (h *HTML) Text(s string) {
 	h.room()
 }
 
-// Attr writes s as the value of an attribute in double quotes: & " < are escaped.
+// Attr writes s as the value of an attribute in double quotes: & " < are escaped (the same
+// section, attribute mode), and U+00A0 is written as the character.
 func (h *HTML) Attr(s string) {
 	start := 0
 	for i := 0; i < len(s); i++ {
@@ -210,11 +217,11 @@ func (h *HTML) StyleClose() {
 type HTMLSlots map[string]func(*HTML)
 
 // SetHTMLSlots stores slot content for the child about to be rendered.
-func SetHTMLSlots(child interface{ SetRuntime(any) }, slots HTMLSlots) { child.SetRuntime(slots) }
+func SetHTMLSlots(child interface{ SetHTMLSlots(any) }, slots HTMLSlots) { child.SetHTMLSlots(slots) }
 
 // Slot renders the content the parent passed for the named slot, or fallback when it passed none.
-func (h *HTML) Slot(c interface{ Runtime() any }, name string, fallback func()) {
-	if s, ok := c.Runtime().(HTMLSlots); ok {
+func (h *HTML) Slot(c interface{ HTMLSlots() any }, name string, fallback func()) {
+	if s, ok := c.HTMLSlots().(HTMLSlots); ok {
 		if fill, ok := s[name]; ok {
 			fill(h)
 			return
@@ -225,7 +232,7 @@ func (h *HTML) Slot(c interface{ Runtime() any }, name string, fallback func()) 
 
 // RenderChild renders a child component into h. A component without a RenderHTML method (a
 // hand-written one) fails the render with [oneui.ErrNotRenderable].
-func RenderChild(h *HTML, child oneui.Component) {
+func RenderChild(h *HTML, child any) {
 	r, ok := child.(oneui.HTMLRenderer)
 	if !ok {
 		if h.err == nil {

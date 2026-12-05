@@ -6,7 +6,7 @@ The API as it stands for 1.0.
 
 ### HTML rendering
 
-- `oneui generate` writes a `RenderHTML(w io.Writer) error` method on every component with a template, and `oneui.RenderHTML(w, c)` calls it for any `oneui.Component` (`oneui.HTMLRenderer` is the interface; `ErrNotRenderable` when there is none). It writes the markup for the component's current state without nodes or change sets, for first paint and server-side rendering. The output is byte-identical to the reference document's serialisation after a mount. Lifecycle callbacks do not run, a child is rendered from its parameters at its default state, stylesheets and handlers are not part of the markup.
+- `oneui generate` writes a `RenderHTML(w io.Writer) error` method on every component with a template, and `oneui.RenderHTML(w, c)` calls it for any `oneui.Component` (`oneui.HTMLRenderer` is the interface, `oneui.ErrNotRenderable` the error, tested with `errors.Is`). It writes the markup for the component's current state without nodes or change sets, for first paint and server-side rendering. The output is the reference document's serialisation after a mount, with a two-way binding's DOM property written as the HTML attribute with the same meaning (`value`, `checked`; a textarea's value as content), and U+00A0 written as the character. `oneui.HTMLRenderer` documents what it contains and when to mount instead.
 
 ### Performance
 

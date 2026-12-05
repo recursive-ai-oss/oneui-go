@@ -66,9 +66,11 @@ func (c *Counter) SetOpen(v bool) {
 func (c *Counter) NotifyOpenChanged() { c.Invalidate(bitCounterOpen) }
 
 // RenderHTML writes the markup of Counter for its current state to w, without creating nodes or
-// change sets: first paint and server-side rendering. The output is the canonical serialisation
-// of the document a mount builds (see oneui/dom). Lifecycle callbacks do not run, stylesheets and
-// event handlers are not part of the markup, and a keyed list is not checked for duplicate keys.
+// change sets: first paint and server-side rendering. It is the primary way to render; the root
+// function RenderHTML(w, c) of package oneui does the same for a Component held as an interface. See
+// HTMLRenderer in that package for what the markup contains and when to mount instead. On error the output
+// is incomplete and the error is the first one w returned. It must not run while a setter of the
+// same component runs.
 func (c *Counter) RenderHTML(w io.Writer) error {
 	h, outer := rt.NewHTML(w)
 	h.Raw("<div class=\"box")
@@ -77,7 +79,7 @@ func (c *Counter) RenderHTML(w io.Writer) error {
 	}
 	h.Raw("\" data-oui-5c7a17a6=\"\"><button data-oui-5c7a17a6=\"\">Clicked ")
 	h.Int(c.Count)
-	h.Raw(" times</button><input data-oui-5c7a17a6=\"\" .value=\"")
+	h.Raw(" times</button><input data-oui-5c7a17a6=\"\" value=\"")
 	h.Attr(c.Name)
 	h.Raw("\"><p data-oui-5c7a17a6=\"\" title=\"Hi ")
 	h.Attr(c.Name)

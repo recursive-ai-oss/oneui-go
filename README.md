@@ -22,7 +22,7 @@ if got := page.Text("button"); got != "Clicked 1 times" {
 
 ## Rendering to HTML
 
-Every generated component has `RenderHTML(w io.Writer) error`, and `oneui.RenderHTML(w, c)` works on any `oneui.Component`: the markup for the current state, written without creating nodes, for first paint or server-side rendering. It is the markup a mount would build, byte for byte, as the reference document serialises it.
+Every generated component has `RenderHTML(w io.Writer) error`, and `oneui.RenderHTML(w, c)` does the same for any `oneui.Component`: the markup for the current state, written without creating nodes, for first paint or server-side rendering. Read "RenderHTML or mount?" on `oneui.HTMLRenderer` first: a child shows its default state, nothing a user typed is in the markup, no lifecycle callbacks run, stylesheets and listeners are not emitted, and mounting over the markup is not supported (no hydration). Bound values are written as the HTML attribute with the same meaning (`value`, `checked`).
 
 ## In the browser
 

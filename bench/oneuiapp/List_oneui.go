@@ -27,9 +27,11 @@ func (c *List) SetRows(v []Row) {
 func (c *List) NotifyRowsChanged() { c.Invalidate(bitListRows) }
 
 // RenderHTML writes the markup of List for its current state to w, without creating nodes or
-// change sets: first paint and server-side rendering. The output is the canonical serialisation
-// of the document a mount builds (see oneui/dom). Lifecycle callbacks do not run, stylesheets and
-// event handlers are not part of the markup, and a keyed list is not checked for duplicate keys.
+// change sets: first paint and server-side rendering. It is the primary way to render; the root
+// function RenderHTML(w, c) of package oneui does the same for a Component held as an interface. See
+// HTMLRenderer in that package for what the markup contains and when to mount instead. On error the output
+// is incomplete and the error is the first one w returned. It must not run while a setter of the
+// same component runs.
 func (c *List) RenderHTML(w io.Writer) error {
 	h, outer := rt.NewHTML(w)
 	h.Raw("<ul class=\"list\">")

@@ -2,10 +2,12 @@ package renderdiff
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 
 	"recursiveai.org/go/oneui"
+	"recursiveai.org/go/oneui/internal/htmlnorm"
 	"recursiveai.org/go/oneui/oneuitest"
 )
 
@@ -38,7 +40,7 @@ func TestRenderHTMLMatchesMount(t *testing.T) {
 				t.Fatal(err)
 			}
 			page := oneuitest.Mount(t, c)
-			if got, want := sb.String(), page.HTML(); got != want {
+			if got, want := sb.String(), htmlnorm.Doc(page.HTML()); got != want {
 				t.Errorf("RenderHTML differs from the mounted document\nRenderHTML: %s\nmount:      %s", got, want)
 			}
 		})
@@ -95,6 +97,9 @@ func FuzzRenderHTML(f *testing.F) {
 		if len(title)+len(extra)+len(color)+len(tag) > 1<<12 {
 			t.Skip()
 		}
+		if strings.Contains(title+extra+color+tag, ".value=") || strings.Contains(title+extra+color+tag, ".checked=") {
+			t.Skip("the normalisation reads these in text")
+		}
 		if !utf8.ValidString(title + extra + color + tag) {
 			t.Skip("the reference document keeps invalid UTF-8 as is, which this comparison does not need")
 		}
@@ -105,8 +110,28 @@ func FuzzRenderHTML(f *testing.F) {
 			t.Fatal(err)
 		}
 		page := oneuitest.Mount(t, p)
-		if got, want := sb.String(), page.HTML(); got != want {
+		if got, want := sb.String(), htmlnorm.Doc(page.HTML()); got != want {
 			t.Fatalf("RenderHTML differs from the mounted document\nRenderHTML: %s\nmount:      %s", got, want)
 		}
 	})
+}
+
+// Renders of different components may run at the same time (run with -race).
+func TestRenderHTMLConcurrent(t *testing.T) {
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p := &Page{Count: i, Items: []Item{{ID: i, Title: "t"}}}
+			for range 50 {
+				var sb strings.Builder
+				if err := p.RenderHTML(&sb); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }

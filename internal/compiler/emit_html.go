@@ -9,8 +9,9 @@ import (
 // The HTML renderer: for each component with a template the generator also writes RenderHTML, which
 // walks the same checked template as Build but writes markup to an io.Writer, with no nodes and no
 // change set. Its output is the canonical serialisation of the reference document after a mount
-// (class list first, then the other attributes sorted by name, inline style, then DOM properties as
-// .name), which a differential test holds it to.
+// (class list first, then the other attributes sorted by name, inline style), with each DOM property
+// of a two-way binding written as the HTML attribute with the same meaning. A differential test
+// holds it to the document after mapping the document's .name attributes the same way.
 //
 // Literal markup is escaped here, at generate time, and consecutive literals are written as one
 // string; only the bound values are escaped while the program runs.
@@ -20,8 +21,8 @@ import (
 var voidElements = words(`area base br col embed hr img input link meta source track wbr`)
 
 // htmlEscText escapes character data: & < > (HTML Standard, "Serializing HTML fragments", escaping
-// a string, text mode). The reference document does not turn U+00A0 into &nbsp;, and neither does
-// the renderer, so the two stay byte-identical; a parser reads both the same.
+// a string, text mode), except that U+00A0 is written as the character and not as &nbsp;, like the
+// reference document does; a parser reads both the same.
 func htmlEscText(s string) string {
 	if !strings.ContainsAny(s, "&<>") {
 		return s
@@ -43,9 +44,11 @@ func (e *emitter) renderHTML() {
 	c := e.c
 	e.imp("io")
 	e.w("// RenderHTML writes the markup of %s for its current state to w, without creating nodes or\n", c.Name)
-	e.w("// change sets: first paint and server-side rendering. The output is the canonical serialisation\n")
-	e.w("// of the document a mount builds (see oneui/dom). Lifecycle callbacks do not run, stylesheets and\n")
-	e.w("// event handlers are not part of the markup, and a keyed list is not checked for duplicate keys.\n")
+	e.w("// change sets: first paint and server-side rendering. It is the primary way to render; the root\n")
+	e.w("// function RenderHTML(w, c) of package oneui does the same for a Component held as an interface. See\n")
+	e.w("// HTMLRenderer in that package for what the markup contains and when to mount instead. On error the output\n")
+	e.w("// is incomplete and the error is the first one w returned. It must not run while a setter of the\n")
+	e.w("// same component runs.\n")
 	e.w("func (c *%s) RenderHTML(w io.Writer) error {\n", c.Name)
 	e.w("h, outer := rt.NewHTML(w)\n")
 	e.hblock(c.body)
@@ -145,7 +148,7 @@ func (e *emitter) hblock(items Block) {
 		case *Child:
 			e.hchild(it)
 		case *Slot:
-			e.hcode("h.Slot(c, %q, func() {\n", it.Name)
+			e.hcode("h.Slot(&c.Base, %q, func() {\n", it.Name)
 			e.hblock(it.Fallback)
 			e.hflush()
 			e.w("})\n")
@@ -245,13 +248,18 @@ func (e *emitter) helem(el *Elem) {
 	binds := append([]*TwoWay(nil), el.Binds...)
 	sort.SliceStable(binds, func(i, j int) bool { return binds[i].Prop < binds[j].Prop })
 	for _, b := range binds {
-		e.hprop(b)
+		e.hprop(el, b)
 	}
 	e.hraw(">")
 	if !el.SVG && voidElements[el.Tag] {
 		return
 	}
-	e.hblock(el.Children)
+	if b := textareaValue(el); b != nil {
+		// The bound value is the content; template children would be overwritten by it on mount.
+		e.hbound(b, false)
+	} else {
+		e.hblock(el.Children)
+	}
 	e.hraw("</" + el.Tag + ">")
 }
 
@@ -396,28 +404,53 @@ func (e *emitter) hstyle(static [][2]string, binds []*StyleBind) {
 // hstr is the Go expression for the text of a bound value, as Build writes it.
 func (e *emitter) hstr(x *Expr) string { return e.str(x) }
 
-// hprop writes the DOM property a two-way binding sets: .value or .checked.
-func (e *emitter) hprop(b *TwoWay) {
+// hprop writes what a two-way binding means as markup. A browser reads content attributes, not
+// DOM properties, so the property the binding keeps is written as the attribute that sets its
+// initial value (HTML Standard, "The input element": value, checked): value="..." for value, a bare
+// checked when the box is checked. A textarea takes its value as content instead (see
+// hasTextareaValue), and a select has no attribute that selects an option, so none is written.
+func (e *emitter) hprop(el *Elem, b *TwoWay) {
 	if b.Prop == "checked" {
 		e.hcode("if %s {\n", e.expr(b.Target))
-		e.hraw(` .checked="true"`)
-		e.hflush()
-		e.w("} else {\n")
-		e.hraw(` .checked="false"`)
+		e.hraw(" checked")
 		e.hflush()
 		e.w("}\n")
 		return
 	}
-	e.hraw(` .value="`)
-	t := b.Target.Type
+	if el.Tag == "textarea" || el.Tag == "select" {
+		return
+	}
+	e.hraw(` value="`)
+	e.hbound(b, true)
+	e.hraw(`"`)
+}
+
+// hbound writes the text of a two-way binding's value.
+func (e *emitter) hbound(b *TwoWay, attr bool) {
+	esc := "h.Text"
+	if attr {
+		esc = "h.Attr"
+	}
 	get := e.expr(b.Target)
-	switch t.Kind {
+	switch b.Target.Type.Kind {
 	case KInt:
 		e.hcode("h.Int(%s)\n", get)
 	case KInt64, KFloat32, KFloat64:
-		e.hcode("h.Attr(rt.Format(%s))\n", get)
+		e.hcode("%s(rt.Format(%s))\n", esc, get)
 	default:
-		e.hcode("h.Attr(%s)\n", get)
+		e.hcode("%s(%s)\n", esc, get)
 	}
-	e.hraw(`"`)
+}
+
+// textareaValue returns the value binding of a textarea, whose text content is the value.
+func textareaValue(el *Elem) *TwoWay {
+	if el.Tag != "textarea" {
+		return nil
+	}
+	for _, b := range el.Binds {
+		if b.Prop == "value" {
+			return b
+		}
+	}
+	return nil
 }

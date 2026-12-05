@@ -3,13 +3,13 @@
 package counter_test
 
 import (
-	"fmt"
 	"io"
 	"strings"
 	"testing"
 
 	"recursiveai.org/go/oneui"
 	"recursiveai.org/go/oneui/examples/counter"
+	"recursiveai.org/go/oneui/internal/htmlnorm"
 	"recursiveai.org/go/oneui/oneuitest"
 )
 
@@ -57,21 +57,10 @@ func TestRenderHTMLMatchesMount(t *testing.T) {
 			t.Fatal(err)
 		}
 		page := oneuitest.Mount(t, c)
-		if got, want := sb.String(), page.HTML(); got != want {
+		if got, want := sb.String(), htmlnorm.Doc(page.HTML()); got != want {
 			t.Errorf("state %d:\nRenderHTML: %s\nmount:      %s", i, got, want)
 		}
 	}
-}
-
-func ExampleRenderHTML() {
-	c := &counter.Counter{Count: 3, Name: "Ada", Items: []counter.Todo{{ID: 1, Title: "write", Done: true}}}
-	var sb strings.Builder
-	if err := oneui.RenderHTML(&sb, c); err != nil {
-		panic(err)
-	}
-	fmt.Println(strings.ReplaceAll(sb.String(), ` data-oui-d8545ba2=""`, ""))
-	// Output:
-	// <div class="box"><button>Clicked 3 times</button><input .value="Ada"><p title="Hi Ada!">Ada</p><b>many</b><ul><li class="done">0: write</li></ul></div>
 }
 
 // BenchmarkRenderHTML is the string renderer on the same component.

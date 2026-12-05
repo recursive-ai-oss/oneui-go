@@ -76,10 +76,25 @@ func (c *Page) Build(parent, before oneui.NodeID) {
 		}
 	})
 	ctx.Insert(n1, n8, oneui.Append)
-	n9 := ctx.CreateElement("br")
+	n9 := ctx.CreateElement("textarea")
 	rt.Note(s, n9, "Page.html", 8, 3)
 	ctx.SetAttribute(n9, "data-oui-b118bfc0", "")
+	rt.BindValue(s, n9, "input", 1<<bitPageExtra, false, func() string { return c.Extra }, func(v string) { c.SetExtra(v) })
 	ctx.Insert(n1, n9, oneui.Append)
+	n10 := ctx.CreateElement("select")
+	rt.Note(s, n10, "Page.html", 9, 3)
+	ctx.SetAttribute(n10, "data-oui-b118bfc0", "")
+	n11 := ctx.CreateElement("option")
+	rt.Note(s, n11, "Page.html", 9, 11)
+	ctx.SetAttribute(n11, "data-oui-b118bfc0", "")
+	n12 := ctx.CreateText("a")
+	ctx.Insert(n11, n12, oneui.Append)
+	ctx.Insert(n10, n11, oneui.Append)
+	ctx.Insert(n1, n10, oneui.Append)
+	n13 := ctx.CreateElement("br")
+	rt.Note(s, n13, "Page.html", 10, 3)
+	ctx.SetAttribute(n13, "data-oui-b118bfc0", "")
+	ctx.Insert(n1, n13, oneui.Append)
 	rt.If(s, n1, oneui.Append, false, 1<<bitPageCount, true, func() int {
 		if c.Count == 0 {
 			return 0
@@ -93,130 +108,130 @@ func (c *Page) Build(parent, before oneui.NodeID) {
 		return 3
 	},
 		func(s *rt.Scope, parent, before oneui.NodeID) {
-			n10 := ctx.CreateText("zero")
-			s.Place(parent, n10, before)
-		},
-		func(s *rt.Scope, parent, before oneui.NodeID) {
-			n11 := ctx.CreateElement("b")
-			rt.Note(s, n11, "Page.html", 10, 36)
-			ctx.SetAttribute(n11, "data-oui-b118bfc0", "")
-			n12 := ctx.CreateText("one")
-			ctx.Insert(n11, n12, oneui.Append)
-			s.Place(parent, n11, before)
-		},
-		func(s *rt.Scope, parent, before oneui.NodeID) {
-			n13 := rt.Text(s, 0, true, func() string { return "level " + strconv.Itoa(c.Level()) })
-			s.Place(parent, n13, before)
-		},
-		func(s *rt.Scope, parent, before oneui.NodeID) {
-			n14 := ctx.CreateElement("i")
-			rt.Note(s, n14, "Page.html", 12, 18)
-			ctx.SetAttribute(n14, "data-oui-b118bfc0", "")
-			n15 := rt.Text(s, 1<<bitPageCount, false, func() string { return "many " + strconv.Itoa(c.Count) + " & \"more\" <" })
-			ctx.Insert(n14, n15, oneui.Append)
+			n14 := ctx.CreateText("zero")
 			s.Place(parent, n14, before)
-		})
-	n16 := ctx.CreateElement("ul")
-	rt.Note(s, n16, "Page.html", 13, 3)
-	ctx.SetAttribute(n16, "data-oui-b118bfc0", "")
-	rt.Each[int, Item](s, n16, oneui.Append, false, 1<<bitPageItems, false,
-		func() []Item { return c.Items },
-		func(it Item, i int) int { return it.ID },
-		func(s *rt.Scope, row17 *rt.Row[Item], parent, before oneui.NodeID) {
-			n18 := ctx.CreateElement("li")
-			rt.Note(s, n18, "Page.html", 15, 7)
+		},
+		func(s *rt.Scope, parent, before oneui.NodeID) {
+			n15 := ctx.CreateElement("b")
+			rt.Note(s, n15, "Page.html", 12, 36)
+			ctx.SetAttribute(n15, "data-oui-b118bfc0", "")
+			n16 := ctx.CreateText("one")
+			ctx.Insert(n15, n16, oneui.Append)
+			s.Place(parent, n15, before)
+		},
+		func(s *rt.Scope, parent, before oneui.NodeID) {
+			n17 := rt.Text(s, 0, true, func() string { return "level " + strconv.Itoa(c.Level()) })
+			s.Place(parent, n17, before)
+		},
+		func(s *rt.Scope, parent, before oneui.NodeID) {
+			n18 := ctx.CreateElement("i")
+			rt.Note(s, n18, "Page.html", 14, 18)
 			ctx.SetAttribute(n18, "data-oui-b118bfc0", "")
-			rt.Attr(s, n18, "data-id", rt.RowBit, false, func() string { return strconv.Itoa(row17.Item.ID) })
-			rt.AttrOpt(s, n18, "title", rt.RowBit, false, func() string { return row17.Item.Title })
-			rt.Class(s, n18, "done", rt.RowBit, false, func() bool { return row17.Item.Done })
-			rt.Class(s, n18, "odd", rt.RowBit, false, func() bool { return row17.Index%2 == 1 })
-			n19 := rt.Text(s, rt.RowBit, false, func() string { return strconv.Itoa(row17.Index) + ". " + row17.Item.Title + " " })
+			n19 := rt.Text(s, 1<<bitPageCount, false, func() string { return "many " + strconv.Itoa(c.Count) + " & \"more\" <" })
 			ctx.Insert(n18, n19, oneui.Append)
-			n20 := ctx.CreateElement("small")
-			rt.Note(s, n20, "Page.html", 16, 25)
-			ctx.SetAttribute(n20, "data-oui-b118bfc0", "")
-			n21 := rt.Text(s, rt.RowBit, false, func() string { return strconv.FormatBool(row17.Item.Done) })
-			ctx.Insert(n20, n21, oneui.Append)
-			ctx.Insert(n18, n20, oneui.Append)
-			rt.Each[string, string](s, n18, oneui.Append, false, rt.RowBit, false,
-				func() []string { return row17.Item.Tags },
-				func(it string, i int) string { return it },
-				func(s *rt.Scope, row22 *rt.Row[string], parent, before oneui.NodeID) {
-					n23 := ctx.CreateElement("em")
-					rt.Note(s, n23, "Page.html", 17, 59)
-					ctx.SetAttribute(n23, "data-oui-b118bfc0", "")
-					n24 := rt.Text(s, rt.RowBit, false, func() string { return row22.Item })
-					ctx.Insert(n23, n24, oneui.Append)
-					s.Place(parent, n23, before)
-				})
 			s.Place(parent, n18, before)
 		})
-	ctx.Insert(n1, n16, oneui.Append)
+	n20 := ctx.CreateElement("ul")
+	rt.Note(s, n20, "Page.html", 15, 3)
+	ctx.SetAttribute(n20, "data-oui-b118bfc0", "")
+	rt.Each[int, Item](s, n20, oneui.Append, false, 1<<bitPageItems, false,
+		func() []Item { return c.Items },
+		func(it Item, i int) int { return it.ID },
+		func(s *rt.Scope, row21 *rt.Row[Item], parent, before oneui.NodeID) {
+			n22 := ctx.CreateElement("li")
+			rt.Note(s, n22, "Page.html", 17, 7)
+			ctx.SetAttribute(n22, "data-oui-b118bfc0", "")
+			rt.Attr(s, n22, "data-id", rt.RowBit, false, func() string { return strconv.Itoa(row21.Item.ID) })
+			rt.AttrOpt(s, n22, "title", rt.RowBit, false, func() string { return row21.Item.Title })
+			rt.Class(s, n22, "done", rt.RowBit, false, func() bool { return row21.Item.Done })
+			rt.Class(s, n22, "odd", rt.RowBit, false, func() bool { return row21.Index%2 == 1 })
+			n23 := rt.Text(s, rt.RowBit, false, func() string { return strconv.Itoa(row21.Index) + ". " + row21.Item.Title + " " })
+			ctx.Insert(n22, n23, oneui.Append)
+			n24 := ctx.CreateElement("small")
+			rt.Note(s, n24, "Page.html", 18, 25)
+			ctx.SetAttribute(n24, "data-oui-b118bfc0", "")
+			n25 := rt.Text(s, rt.RowBit, false, func() string { return strconv.FormatBool(row21.Item.Done) })
+			ctx.Insert(n24, n25, oneui.Append)
+			ctx.Insert(n22, n24, oneui.Append)
+			rt.Each[string, string](s, n22, oneui.Append, false, rt.RowBit, false,
+				func() []string { return row21.Item.Tags },
+				func(it string, i int) string { return it },
+				func(s *rt.Scope, row26 *rt.Row[string], parent, before oneui.NodeID) {
+					n27 := ctx.CreateElement("em")
+					rt.Note(s, n27, "Page.html", 19, 59)
+					ctx.SetAttribute(n27, "data-oui-b118bfc0", "")
+					n28 := rt.Text(s, rt.RowBit, false, func() string { return row26.Item })
+					ctx.Insert(n27, n28, oneui.Append)
+					s.Place(parent, n27, before)
+				})
+			s.Place(parent, n22, before)
+		})
+	ctx.Insert(n1, n20, oneui.Append)
 	rt.Each[string, string](s, n1, oneui.Append, false, 1<<bitPageNames, false,
 		func() []string { return c.Names },
 		func(it string, i int) string { return it },
-		func(s *rt.Scope, row25 *rt.Row[string], parent, before oneui.NodeID) {
-			n26 := ctx.CreateElement("span")
-			rt.Note(s, n26, "Page.html", 21, 47)
-			ctx.SetAttribute(n26, "data-oui-b118bfc0", "")
-			n27 := rt.Text(s, rt.RowBit, false, func() string { return row25.Item })
-			ctx.Insert(n26, n27, oneui.Append)
-			s.Place(parent, n26, before)
+		func(s *rt.Scope, row29 *rt.Row[string], parent, before oneui.NodeID) {
+			n30 := ctx.CreateElement("span")
+			rt.Note(s, n30, "Page.html", 23, 47)
+			ctx.SetAttribute(n30, "data-oui-b118bfc0", "")
+			n31 := rt.Text(s, rt.RowBit, false, func() string { return row29.Item })
+			ctx.Insert(n30, n31, oneui.Append)
+			s.Place(parent, n30, before)
 		})
-	ch28 := &Card{}
-	ch28.SetTitle(c.Title)
-	s.Watch(1<<bitPageTitle, false, func() { ch28.SetTitle(c.Title) })
-	ch28.SetLevel(c.Count)
-	s.Watch(1<<bitPageCount, false, func() { ch28.SetLevel(c.Count) })
-	ch28.SetMark("x")
-	rt.SetSlots(ch28, rt.Slots{
+	ch32 := &Card{}
+	ch32.SetTitle(c.Title)
+	s.Watch(1<<bitPageTitle, false, func() { ch32.SetTitle(c.Title) })
+	ch32.SetLevel(c.Count)
+	s.Watch(1<<bitPageCount, false, func() { ch32.SetLevel(c.Count) })
+	ch32.SetMark("x")
+	rt.SetSlots(ch32, rt.Slots{
 		"": func(parent, before oneui.NodeID) *rt.Scope {
 			slot := s.Sub()
-			n29 := ctx.CreateElement("p")
-			rt.Note(slot, n29, "Page.html", 24, 5)
-			ctx.SetAttribute(n29, "data-oui-b118bfc0", "")
-			n30 := rt.Text(slot, 1<<bitPageCount, false, func() string { return "body " + strconv.Itoa(c.Count) })
-			ctx.Insert(n29, n30, oneui.Append)
-			slot.Place(parent, n29, before)
+			n33 := ctx.CreateElement("p")
+			rt.Note(slot, n33, "Page.html", 26, 5)
+			ctx.SetAttribute(n33, "data-oui-b118bfc0", "")
+			n34 := rt.Text(slot, 1<<bitPageCount, false, func() string { return "body " + strconv.Itoa(c.Count) })
+			ctx.Insert(n33, n34, oneui.Append)
+			slot.Place(parent, n33, before)
 			return slot
 		},
 		"head": func(parent, before oneui.NodeID) *rt.Scope {
 			slot := s.Sub()
-			n31 := rt.Text(slot, 1<<bitPageTitle, false, func() string { return "head " + c.Title })
-			slot.Place(parent, n31, before)
+			n35 := rt.Text(slot, 1<<bitPageTitle, false, func() string { return "head " + c.Title })
+			slot.Place(parent, n35, before)
 			return slot
 		},
 	})
-	s.Mount(n1, ch28, oneui.Append, false)
-	ch32 := &Card{}
-	ch32.SetTitle("plain")
 	s.Mount(n1, ch32, oneui.Append, false)
-	n33 := ctx.CreateElementNS("http://www.w3.org/2000/svg", "svg")
-	rt.Note(s, n33, "Page.html", 27, 3)
-	ctx.SetAttribute(n33, "viewBox", "0 0 10 10")
-	n34 := ctx.CreateElementNS("http://www.w3.org/2000/svg", "circle")
-	rt.Note(s, n34, "Page.html", 27, 28)
-	rt.Attr(s, n34, "cx", 1<<bitPageCount, false, func() string { return strconv.Itoa(c.Count) })
-	ctx.SetAttribute(n34, "cy", "5")
-	ctx.SetAttribute(n34, "r", "2")
-	ctx.Insert(n33, n34, oneui.Append)
-	n35 := ctx.CreateElementNS("http://www.w3.org/2000/svg", "g")
-	rt.Note(s, n35, "Page.html", 27, 71)
-	n36 := ctx.CreateElementNS("http://www.w3.org/2000/svg", "rect")
-	rt.Note(s, n36, "Page.html", 27, 74)
-	ctx.SetAttribute(n36, "x", "1")
-	ctx.SetAttribute(n36, "y", "1")
-	ctx.SetAttribute(n36, "width", "2")
-	ctx.SetAttribute(n36, "height", "2")
-	ctx.Insert(n35, n36, oneui.Append)
-	ctx.Insert(n33, n35, oneui.Append)
-	ctx.Insert(n1, n33, oneui.Append)
-	n37 := ctx.CreateElement("p")
-	rt.Note(s, n37, "Page.html", 28, 3)
-	ctx.SetAttribute(n37, "data-oui-b118bfc0", "")
-	n38 := rt.Text(s, 1<<bitPageRatio|1<<bitPageBig|1<<bitPageOn, false, func() string { return rt.Format(c.Ratio) + " " + rt.Format(c.Big) + " " + strconv.FormatBool(c.On) })
+	ch36 := &Card{}
+	ch36.SetTitle("plain")
+	s.Mount(n1, ch36, oneui.Append, false)
+	n37 := ctx.CreateElementNS("http://www.w3.org/2000/svg", "svg")
+	rt.Note(s, n37, "Page.html", 29, 3)
+	ctx.SetAttribute(n37, "viewBox", "0 0 10 10")
+	n38 := ctx.CreateElementNS("http://www.w3.org/2000/svg", "circle")
+	rt.Note(s, n38, "Page.html", 29, 28)
+	rt.Attr(s, n38, "cx", 1<<bitPageCount, false, func() string { return strconv.Itoa(c.Count) })
+	ctx.SetAttribute(n38, "cy", "5")
+	ctx.SetAttribute(n38, "r", "2")
 	ctx.Insert(n37, n38, oneui.Append)
+	n39 := ctx.CreateElementNS("http://www.w3.org/2000/svg", "g")
+	rt.Note(s, n39, "Page.html", 29, 71)
+	n40 := ctx.CreateElementNS("http://www.w3.org/2000/svg", "rect")
+	rt.Note(s, n40, "Page.html", 29, 74)
+	ctx.SetAttribute(n40, "x", "1")
+	ctx.SetAttribute(n40, "y", "1")
+	ctx.SetAttribute(n40, "width", "2")
+	ctx.SetAttribute(n40, "height", "2")
+	ctx.Insert(n39, n40, oneui.Append)
+	ctx.Insert(n37, n39, oneui.Append)
 	ctx.Insert(n1, n37, oneui.Append)
+	n41 := ctx.CreateElement("p")
+	rt.Note(s, n41, "Page.html", 30, 3)
+	ctx.SetAttribute(n41, "data-oui-b118bfc0", "")
+	n42 := rt.Text(s, 1<<bitPageRatio|1<<bitPageBig|1<<bitPageOn, false, func() string { return rt.Format(c.Ratio) + " " + rt.Format(c.Big) + " " + strconv.FormatBool(c.On) })
+	ctx.Insert(n41, n42, oneui.Append)
+	ctx.Insert(n1, n41, oneui.Append)
 	s.Place(parent, n1, before)
 }
 

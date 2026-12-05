@@ -2,11 +2,16 @@ package oneui_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"regexp"
+	"strings"
 	"time"
 
 	"recursiveai.org/go/oneui"
 	"recursiveai.org/go/oneui/dom"
+	todo "recursiveai.org/go/oneui/examples/counter"
 )
 
 // Clock is a component written by hand with the low-level API: it embeds
@@ -127,4 +132,24 @@ func ExampleRows_Sync() {
 	_ = rows.Sync([]string{"a", "c", "d"}) // b goes, d is new, a and c stay put
 	fmt.Println(log)
 	// Output: [remove b create d]
+}
+
+// RenderHTML writes a component's markup for its current state, without mounting it.
+func ExampleRenderHTML() {
+	c := &todo.Counter{Count: 3, Name: "Ada", Items: []todo.Todo{{ID: 1, Title: "write", Done: true}}}
+	var sb strings.Builder
+	if err := oneui.RenderHTML(&sb, c); err != nil {
+		panic(err)
+	}
+	// Elements carry a data-oui scope attribute, which this example leaves out.
+	fmt.Println(regexp.MustCompile(` data-oui-[0-9a-f]+=""`).ReplaceAllString(sb.String(), ""))
+	// Output:
+	// <div class="box"><button>Clicked 3 times</button><input value="Ada"><p title="Hi Ada!">Ada</p><b>many</b><ul><li class="done">0: write</li></ul></div>
+}
+
+// A component written by hand has no RenderHTML method; the error says so.
+func ExampleRenderHTML_notRenderable() {
+	err := oneui.RenderHTML(io.Discard, &Clock{})
+	fmt.Println(errors.Is(err, oneui.ErrNotRenderable))
+	// Output: true
 }
