@@ -29,6 +29,11 @@
 //	              recursiveai.org/go/oneui), for programs that vendor it
 //	              under another path.
 //
+// Packages of the module whose structs a component struct or method names
+// (a field Blocks []md.Block) are read for their types, with their own
+// imports, so templates can use their exported fields and methods. -use is for
+// packages whose components the templates use as tags.
+//
 // Diagnostics go to standard error as file:line:col: OUIxxxx: message, one per
 // problem and all of them in one run; a Go syntax error in a source file is
 // reported as file:line:col: message. Nothing is written when there is any.
@@ -43,11 +48,16 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"recursiveai.org/go/oneui/gen"
@@ -91,6 +101,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "oneui:", err)
 		return 1
 	}
+	// Packages of the module that the component package (or a -use package) imports are loaded
+	// for their types, so a field may be a []md.Block declared elsewhere in the module.
+	have := map[string]bool{"recursiveai.org/go/oneui": true} // the runtime is never a source of types
+	if *runtime != "" {
+		have[*runtime] = true
+	}
 	for i, u := range uses {
 		imp, ldir, _ := strings.Cut(u, "=")
 		if ldir == "" {
@@ -100,12 +116,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 			ldir = filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(imp, modPath), "/")))
 		}
+		have[imp] = true
+		if root != "" && modPath != "" {
+			if err := addTypeLibs(&in, have, root, modPath, ldir); err != nil {
+				fmt.Fprintln(stderr, "oneui:", err)
+				return 1
+			}
+		}
 		key := fmt.Sprintf("use%d", i)
 		if err := readDir(in.Files, ldir, key); err != nil {
 			fmt.Fprintln(stderr, "oneui:", err)
 			return 1
 		}
 		in.Libraries = append(in.Libraries, gen.Library{Dir: key, ImportPath: imp})
+	}
+	if root != "" && modPath != "" {
+		if err := addTypeLibs(&in, have, root, modPath, abs); err != nil {
+			fmt.Fprintln(stderr, "oneui:", err)
+			return 1
+		}
 	}
 	res, err := gen.Generate(in)
 	if err != nil {
@@ -128,6 +157,105 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// maxTypeLibs bounds how many imported packages one run loads.
+const maxTypeLibs = 256
+
+// addTypeLibs adds, dependencies first, every package of the module that the Go files in dir import,
+// directly or through each other, as a types-only library. Packages already in have are skipped.
+func addTypeLibs(in *gen.Input, have map[string]bool, root, modPath, dir string) error {
+	imports, err := goImports(dir)
+	if err != nil {
+		return err
+	}
+	for _, imp := range imports {
+		if have[imp] || !(imp == modPath || strings.HasPrefix(imp, modPath+"/")) {
+			continue
+		}
+		have[imp] = true
+		if len(have) > maxTypeLibs {
+			return fmt.Errorf("more than %d imported packages in the module; name the ones the templates need with -use", maxTypeLibs)
+		}
+		ldir := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(imp, modPath), "/")))
+		if st, err := os.Stat(ldir); err != nil || !st.IsDir() {
+			continue
+		}
+		if err := addTypeLibs(in, have, root, modPath, ldir); err != nil {
+			return err
+		}
+		key := fmt.Sprintf("imp%d", len(in.Libraries))
+		if err := readDir(in.Files, ldir, key); err != nil {
+			return err
+		}
+		in.Libraries = append(in.Libraries, gen.Library{Dir: key, ImportPath: imp, TypesOnly: true})
+	}
+	return nil
+}
+
+// goImports lists the import paths of the non-test Go files of dir whose package name appears in
+// a type of a declaration (a struct field, a method's parameter or result): the packages a
+// template may need types from. The result is sorted and has no duplicates.
+func goImports(dir string) ([]string, error) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	set := map[string]bool{}
+	fset := token.NewFileSet()
+	for _, e := range ents {
+		n := e.Name()
+		if e.IsDir() || !strings.HasSuffix(n, ".go") || strings.HasSuffix(n, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(dir, n), nil, parser.SkipObjectResolution)
+		if err != nil {
+			continue // a syntax error is reported by the generator, with its position
+		}
+		used := map[string]bool{}
+		note := func(n ast.Node) {
+			ast.Inspect(n, func(x ast.Node) bool {
+				if sel, ok := x.(*ast.SelectorExpr); ok {
+					if id, ok := sel.X.(*ast.Ident); ok {
+						used[id.Name] = true
+					}
+				}
+				return true
+			})
+		}
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.GenDecl:
+				if d.Tok == token.TYPE {
+					note(d)
+				}
+			case *ast.FuncDecl:
+				note(d.Type)
+				if d.Recv != nil {
+					note(d.Recv)
+				}
+			}
+		}
+		for _, im := range f.Imports {
+			p, err := strconv.Unquote(im.Path.Value)
+			if err != nil {
+				continue
+			}
+			name := path.Base(p)
+			if im.Name != nil {
+				name = im.Name.Name
+			}
+			if used[name] {
+				set[p] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for p := range set {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 // readDir loads the files of one directory (not its subdirectories) into files under prefix.

@@ -163,6 +163,9 @@ func comparableType(t *Type) bool {
 	case KInt, KInt64, KFloat32, KFloat64, KBool, KString:
 		return true
 	case KRecord:
+		if t.Ptr {
+			return true // compared by address
+		}
 		for _, n := range t.Rec.Order {
 			if !comparableType(t.Rec.Fields[n]) {
 				return false
@@ -231,6 +234,9 @@ func (e *emitter) goType(t *Type) string {
 		return "any"
 	}
 	if t.Pkg != nil && t.Pkg != e.c.Pkg {
+		if t.Ptr {
+			return "*" + e.pkgAlias(t.Pkg) + "." + t.GoSource
+		}
 		return e.pkgAlias(t.Pkg) + "." + t.GoSource
 	}
 	return t.String()
@@ -464,6 +470,9 @@ func (e *emitter) elem(el *Elem, sv string) string {
 	}
 	for _, b := range el.Binds {
 		e.twoWay(n, sv, b)
+	}
+	if el.RefExpr != nil {
+		e.w("rt.Ref(%s, &%s, %s)\n", sv, e.expr(el.RefExpr), n)
 	}
 	if el.Ref != nil {
 		e.w("rt.Ref(%s, &c.%s, %s)\n", sv, el.Ref.Name, n)

@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -52,15 +53,42 @@ func (g *generator) emitReload(comps []*Component) ([]byte, error) {
 
 	e.w("func init() {\n\treload.Register(reload.Package{\n")
 	e.w("\t\tImportPath: %q,\n\t\tFiles: oneuiReloadFiles,\n", g.in.ImportPath)
-	if len(g.in.Libraries) > 0 {
+	var libs, types []Library
+	for _, l := range g.in.Libraries {
+		if l.TypesOnly {
+			types = append(types, l)
+		} else {
+			libs = append(libs, l)
+		}
+	}
+	if len(libs) > 0 {
 		e.w("\t\tLibraries: []string{")
-		for i, l := range g.in.Libraries {
+		for i, l := range libs {
 			if i > 0 {
 				e.w(", ")
 			}
 			e.w("%q", l.ImportPath)
 		}
 		e.w("},\n")
+	}
+	if len(types) > 0 {
+		e.w("\t\tTypeSources: []reload.TypeSource{\n")
+		for _, l := range types {
+			var names []string
+			for f := range g.in.Files {
+				base := path.Base(f)
+				if path.Dir(f) == dirKey(l.Dir) && strings.HasSuffix(base, ".go") && !strings.HasSuffix(base, "_test.go") && !strings.HasSuffix(base, "_oneui.go") {
+					names = append(names, base)
+				}
+			}
+			sort.Strings(names)
+			e.w("\t\t\t{ImportPath: %q, Files: map[string]string{\n", l.ImportPath)
+			for _, n := range names {
+				e.w("\t\t\t\t%q: %s,\n", n, strconv.Quote(g.in.Files[path.Join(l.Dir, n)]))
+			}
+			e.w("\t\t\t}},\n")
+		}
+		e.w("\t\t},\n")
 	}
 	e.w("\t\tComponents: map[string]func() oneui.Component{\n")
 	for _, n := range names {

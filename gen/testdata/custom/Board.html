@@ -1,0 +1,5 @@
+<x-board class:on="{On}" style:opacity="1" accent="{Color}" on:value-changed="Changed">
+  <span slot="title">notes</span>
+  <template if="{Pin != nil}"><b>{Pin.Text}</b></template>
+  <template each="{Notes}" item="n" index="i" key="{i}"><x-note ref="{n.Box}">{n.Text}</x-note></template>
+</x-board>

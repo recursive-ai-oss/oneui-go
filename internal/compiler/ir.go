@@ -87,6 +87,7 @@ type Elem struct {
 	Listen   []*Listener
 	Binds    []*TwoWay
 	Ref      *Field
+	RefExpr  *Expr // ref="{item.Field}" in an each block: an ElementRef field of the row's item
 	Children Block
 	Pos      template.Pos
 	Scoped   bool

@@ -1,0 +1,10 @@
+<div>
+  <p>{N}</p>
+  <template if="{Conf != nil}"><p>{Conf.Name} {Conf.Title()}</p></template>
+  <template if="{Ext != nil}"><p>{Ext.Kind}</p></template>
+  <template each="{Cfgs}" item="c" index="j" key="{j}"><i>{c.Name}</i></template>
+  <button on:click='{Hit("k")}'>go</button>
+  <template each="{Blocks}" item="b" index="i" key="{i}">
+    <ul><template each="{b.Spans}" item="s" index="j" key="{j}"><li>{s.Text}</li></template></ul>
+  </template>
+</div>

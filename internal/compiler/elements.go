@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"recursiveai.org/go/oneui/internal/customname"
 	"recursiveai.org/go/oneui/template"
 )
 
@@ -136,6 +137,9 @@ func (k *checker) element(el *template.Element) Item {
 		k.diagPos("OUI0013", el.Pos, "<%s> is not allowed in a component template; use the struct for behaviour and the .css file for styles", tag)
 		return nil
 	}
+	if strings.Contains(tag, "-") {
+		return k.customElement(el)
+	}
 	attrs, ok := htmlElements[tag]
 	if !ok {
 		k.diagPos("OUI0010", el.Pos, "unknown element <%s>; use an HTML element, or a component name that starts with a capital letter", tag)
@@ -143,6 +147,23 @@ func (k *checker) element(el *template.Element) Item {
 	}
 	e := &Elem{Tag: tag, Pos: el.Pos, Scoped: k.scoped}
 	k.attributes(el, e, attrs, false)
+	e.Children = k.block(el.Children)
+	return e
+}
+
+// customElement checks an element whose name contains a hyphen. A valid
+// custom element name (HTML Standard, "valid custom element name") makes a
+// plain element: attributes are unchecked strings, on: takes any event name and
+// the children are light DOM. Any other hyphenated name is OUI0080.
+func (k *checker) customElement(el *template.Element) Item {
+	if !customname.Valid(el.Tag) {
+		k.diagPos("OUI0080", el.Pos, "<%s> is not a valid custom element name; use lower-case letters, digits and hyphens, start with a letter, and avoid the names HTML reserves (annotation-xml, color-profile, font-face, font-face-src, font-face-uri, font-face-format, font-face-name, missing-glyph)", el.Tag)
+		return nil
+	}
+	e := &Elem{Tag: el.Tag, Pos: el.Pos, Scoped: k.scoped}
+	k.custom = true
+	k.attributes(el, e, nil, false)
+	k.custom = false
 	e.Children = k.block(el.Children)
 	return e
 }
@@ -179,7 +200,7 @@ func (k *checker) attributes(el *template.Element, e *Elem, own map[string]bool,
 		case name == "style":
 			k.styleAttr(e, a)
 		default:
-			if len(name) > 2 && strings.HasPrefix(name, "on") && eventPayload[name[2:]] != "" && !svg {
+			if len(name) > 2 && strings.HasPrefix(name, "on") && eventPayload[name[2:]] != "" && !svg && !k.custom {
 				k.diagPos("OUI0014", a.Pos, "write on:%s=\"Handler\" instead of the HTML attribute %s", name[2:], name)
 				continue
 			}
@@ -193,6 +214,9 @@ func (k *checker) attributes(el *template.Element, e *Elem, own map[string]bool,
 }
 
 func (k *checker) attrAllowed(name string, own map[string]bool, svg bool) bool {
+	if k.custom {
+		return true
+	}
 	if strings.HasPrefix(name, "data-") || strings.HasPrefix(name, "aria-") {
 		return true
 	}
@@ -265,6 +289,15 @@ func (k *checker) directive(el *template.Element, e *Elem, a *template.Attr, typ
 		}
 		e.Classes = append(e.Classes, &ClassToggle{Name: rest, Cond: x})
 	case "style":
+		if lit, ok := literalValue(a); ok && rest != "" {
+			// A plain value is the same as the property in a static style attribute.
+			if id, msg := template.CheckDecl(rest, lit); id != "" {
+				k.diagPos(id, a.ValuePos, "%s", msg)
+				return
+			}
+			addStaticStyle(e, rest+": "+lit)
+			return
+		}
 		te := singleExpr(a)
 		if te == nil || rest == "" {
 			k.diagPos("OUI0030", a.Pos, "write style:%s=\"{value}\"", rest)
@@ -284,6 +317,10 @@ func (k *checker) directive(el *template.Element, e *Elem, a *template.Attr, typ
 
 func (k *checker) listener(e *Elem, a *template.Attr, event string, eventPos template.Pos) {
 	payload, ok := eventPayload[event]
+	if !ok && k.custom && event != "" {
+		// Custom elements raise events of any name; the payload is the plain DOM event.
+		payload, ok = "DomEvent", true
+	}
 	if !ok {
 		k.diagPos("OUI0020", eventPos, "unknown DOM event %q", event)
 		return
@@ -423,7 +460,7 @@ func (k *checker) ref(e *Elem, a *template.Attr) {
 	}
 	id, ok := n.(*ast.Ident)
 	if !ok {
-		k.diagPos("OUI0070", a.Pos, "ref takes the name of one ElementRef field")
+		k.rowRef(e, a, te, n)
 		return
 	}
 	f := k.comp.field(id.Name)
@@ -436,6 +473,41 @@ func (k *checker) ref(e *Elem, a *template.Attr) {
 		return
 	}
 	e.Ref = f
+}
+
+// rowRef checks ref="{row.Field}" inside an each block: the element is bound to an ElementRef
+// field of the row's item, one reference per row. The item must be a pointer to a struct, so
+// that the field is the one in the caller's list and not in a copy.
+func (k *checker) rowRef(e *Elem, a *template.Attr, te *template.Expr, n ast.Expr) {
+	sel, ok := n.(*ast.SelectorExpr)
+	root := ast.Expr(sel)
+	for ok {
+		root = sel.X
+		sel, ok = root.(*ast.SelectorExpr)
+	}
+	rid, isIdent := root.(*ast.Ident)
+	if !isIdent {
+		k.diagPos("OUI0070", a.Pos, "ref takes the name of one ElementRef field, or a field of the item of an each block (ref=\"{item.Ref}\")")
+		return
+	}
+	rt, kind, found := k.sc.find(rid.Name)
+	if !found || kind != UseRow {
+		k.diagPos("OUI0070", a.Pos, "ref takes the name of one ElementRef field, or a field of the item of an each block (ref=\"{item.Ref}\")")
+		return
+	}
+	x := k.typed(te)
+	if bad(x.Type) {
+		return
+	}
+	if x.Type.Kind != KRef {
+		k.diagPos("OUI0032", a.Pos, "%s is a %s, not an ElementRef", strings.TrimSpace(te.Src), x.Type)
+		return
+	}
+	if rt.Kind != KRecord || !rt.Ptr {
+		k.diagPos("OUI0070", a.Pos, "ref=\"{%s}\" needs the items of the list to be pointers (a list of *%s), so the reference is the one in your list and not in a copy", strings.TrimSpace(te.Src), rt)
+		return
+	}
+	e.RefExpr = x
 }
 
 // styleAttr checks a style attribute: static declarations only.
@@ -466,7 +538,33 @@ func (k *checker) styleAttr(e *Elem, a *template.Attr) {
 		}
 	}
 	ia.Static = text
+	for _, o := range e.Attrs {
+		if o.Name == "style" && o.Parts == nil {
+			// Written beside style:prop="value": one style attribute holds both.
+			o.Static += "; " + text
+			return
+		}
+	}
 	e.Attrs = append(e.Attrs, ia)
+}
+
+// literalValue returns the text of an attribute whose value has no {expression}.
+func literalValue(a *template.Attr) (string, bool) {
+	if !a.HasValue || len(a.Value) != 1 || a.Value[0].Expr != nil || strings.TrimSpace(a.Value[0].Lit) == "" {
+		return "", false
+	}
+	return strings.TrimSpace(a.Value[0].Lit), true
+}
+
+// addStaticStyle appends one declaration to the element's static style attribute.
+func addStaticStyle(e *Elem, decl string) {
+	for _, o := range e.Attrs {
+		if o.Name == "style" && o.Parts == nil {
+			o.Static += "; " + decl
+			return
+		}
+	}
+	e.Attrs = append(e.Attrs, &IAttr{Name: "style", Has: true, Static: decl})
 }
 
 // diagAtValue reports at an offset inside an attribute value. It is exact when the value has no

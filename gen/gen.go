@@ -82,6 +82,10 @@ type Library struct {
 	Dir string
 	// ImportPath is the Go import path the generated code imports it as.
 	ImportPath string
+	// TypesOnly makes the package a source of Go types only: a component
+	// struct or field may name its structs and named types (pkg.Block,
+	// *pkg.Block), but its components cannot be used as tags.
+	TypesOnly bool
 }
 
 // Input is everything one generate run needs. Files are keyed by

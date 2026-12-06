@@ -37,6 +37,10 @@ type Library struct {
 	Dir string
 	// ImportPath is the Go import path the generated code imports it as.
 	ImportPath string
+	// TypesOnly makes the package a source of Go types only: a component
+	// struct or field may name its structs and named types (pkg.Block,
+	// *pkg.Block), but its components cannot be used as tags.
+	TypesOnly bool
 }
 
 // Input is everything one generate run needs. Files are keyed by
@@ -108,6 +112,9 @@ func (g *generator) lookup(p *Package, name string) (*Component, lookupStatus) {
 	}
 	var found *Component
 	for _, l := range g.libs {
+		if l.typesOnly {
+			continue
+		}
 		if c, ok := l.Comps[name]; ok {
 			if found != nil {
 				return nil, lookupAmbiguous
@@ -180,18 +187,22 @@ func analyze(in Input) (*generator, []*Component, error) {
 			byDir[d][path.Base(p)] = c
 		}
 	}
-	var err error
-	g.main, err = loadPackage(in.Dir, in.ImportPath, byDir[in.Dir])
-	if err != nil {
-		return nil, nil, err
-	}
+	// Libraries load first, so that the types they declare can be named in the other packages.
 	for _, l := range in.Libraries {
-		p, err := loadPackage(l.Dir, l.ImportPath, byDir[l.Dir])
+		p, err := loadPackage(l.Dir, l.ImportPath, byDir[l.Dir], g.libs...)
 		if err != nil {
 			return nil, nil, err
 		}
+		p.typesOnly = l.TypesOnly
 		g.libs = append(g.libs, p)
-		g.loadTemplates(p, false)
+		if !l.TypesOnly {
+			g.loadTemplates(p, false)
+		}
+	}
+	var err error
+	g.main, err = loadPackage(in.Dir, in.ImportPath, byDir[in.Dir], g.libs...)
+	if err != nil {
+		return nil, nil, err
 	}
 	main := g.loadTemplates(g.main, true)
 	for _, c := range main {

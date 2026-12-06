@@ -436,7 +436,11 @@ type eachBlock[K comparable, T any] struct {
 	// plain is true when T is a value type that == can compare without a
 	// panic and without hiding a change made behind a pointer: a row whose
 	// item and index are equal to last time's can skip its row bindings.
-	plain  bool
+	plain bool
+	// same is set when T or *T implements oneui.RowItem[T]: the item decides whether a row can be
+	// skipped. It is called on cur, a copy of the new item kept here so that no call boxes a value.
+	same   oneui.RowItem[T]
+	cur    T
 	keys   []K // reused between updates
 	s      *Scope
 	parent oneui.NodeID
@@ -473,6 +477,9 @@ func Each[K comparable, T any](s *Scope, parent, before oneui.NodeID, top bool, 
 	items func() []T, key func(T, int) K, build func(*Scope, *Row[T], oneui.NodeID, oneui.NodeID)) {
 	end := s.Ctx.CreateText("")
 	e := &eachBlock[K, T]{s: s, parent: parent, end: end, build: build, plain: plainValue(reflect.TypeFor[T]())}
+	if same, ok := any(&e.cur).(oneui.RowItem[T]); ok { // *T has the methods of T and its own
+		e.same = same
+	}
 	ctx := s.Ctx
 	e.rows = oneui.NewRows(oneui.RowOps[K, *Row[T]]{
 		Create: func(index int, k K, before oneui.NodeID) *Row[T] {
@@ -526,13 +533,26 @@ func (e *eachBlock[K, T]) sync(items []T, key func(T, int) K) {
 		// A row whose item and index are unchanged has nothing to re-read from
 		// them, so only its bindings on component state can have work; the
 		// mask test inside run leaves the others alone.
-		if e.plain && row.Index == i && any(row.Item) == any(items[i]) {
+		if row.Index == i && e.unchanged(row.Item, items[i]) {
 			row.Scope.run(dirty)
 			continue
 		}
 		row.Item, row.Index = items[i], i
 		row.Scope.run(dirty | RowBit)
 	}
+}
+
+// unchanged reports whether a row showing old can keep its row bindings
+// when the list now holds cur at the same index.
+func (e *eachBlock[K, T]) unchanged(old, cur T) bool {
+	switch {
+	case e.plain:
+		return any(old) == any(cur)
+	case e.same != nil:
+		e.cur = cur
+		return e.same.Same(old)
+	}
+	return false
 }
 
 // plainValue reports whether values of type t are compared by value: numbers,

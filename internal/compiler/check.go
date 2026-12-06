@@ -38,6 +38,8 @@ type checker struct {
 	svg   bool
 	// scoped is true when the component has a stylesheet: its elements carry the scope attribute.
 	scoped bool
+	// custom is true while the attributes of a custom element are checked.
+	custom bool
 }
 
 func (k *checker) diag(id string, off int, format string, args ...any) {
@@ -228,6 +230,9 @@ func (k *checker) ident(c *exprCtx, id *ast.Ident) *Type {
 	switch name {
 	case "true", "false":
 		return &Type{Kind: KBool, Untyped: true}
+	case "nil":
+		// For comparing a pointer or a callback with nil; it matches any type.
+		return &Type{Kind: KAny, Untyped: true}
 	}
 	return k.errAt(c, id, "OUI0031", "%s is not a field, method, row variable or constant of %s; declare it on the struct or fix the name", name, k.comp.Name)
 }
@@ -407,7 +412,7 @@ func assignable(dst, src *Type) bool {
 	case KSlice:
 		return assignable(dst.Elem, src.Elem) && dst.Elem.Kind == src.Elem.Kind
 	case KRecord:
-		return dst.Name == src.Name
+		return dst.Name == src.Name && dst.Ptr == src.Ptr && dst.Pkg == src.Pkg
 	}
 	return true
 }

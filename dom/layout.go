@@ -124,6 +124,9 @@ func isScrollContainer(n *Node) bool {
 	return false
 }
 
+// scroll applies a scroll change. A container whose offsets moved gets a scroll event once the
+// commit is applied (CSSOM View, "scroll an element": the event is fired at the element when its
+// position changed).
 func (d *Document) scroll(n *Node, c changeset.Change) {
 	switch c.Kind {
 	case changeset.ScrollTo, changeset.ScrollBy:
@@ -132,6 +135,12 @@ func (d *Document) scroll(n *Node, c changeset.Change) {
 			return
 		}
 		m := n.metrics
+		l0, t0 := m.ScrollLeft, m.ScrollTop
+		defer func() {
+			if m.ScrollLeft != l0 || m.ScrollTop != t0 {
+				d.emit(n, changeset.Event{Type: "scroll"})
+			}
+		}()
 		if c.Kind == changeset.ScrollTo {
 			if c.Name != "" {
 				m.ScrollLeft = clampScroll(parseNum(c.Name), m.ScrollWidth, m.ClientWidth)
@@ -165,7 +174,10 @@ func (d *Document) scroll(n *Node, c changeset.Change) {
 			// The next container up sees the element where this scroll left it.
 			e.X -= nl - m.ScrollLeft
 			e.Y -= nt - m.ScrollTop
-			m.ScrollLeft, m.ScrollTop = nl, nt
+			if nl != m.ScrollLeft || nt != m.ScrollTop {
+				m.ScrollLeft, m.ScrollTop = nl, nt
+				d.emit(p, changeset.Event{Type: "scroll"})
+			}
 		}
 	}
 }

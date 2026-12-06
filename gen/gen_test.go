@@ -24,6 +24,7 @@ type Todo struct {
 	ID    int
 	Title string
 	Done  bool
+	Box   oneui.ElementRef
 }
 
 func (t Todo) Label(prefix string) string { return prefix + t.Title }
@@ -105,6 +106,9 @@ func TestDiagnostics(t *testing.T) {
 		{name: "row method arguments", id: "OUI0032", html: `<template each="{Items}" item="t" key="{t.ID}"><p>{t.Label()}</p></template>`, line: 1, col: 52},
 		{name: "callback signature", id: "OUI0032", html: `<Child Title="a" OnPick="{func() { Inc() }}" />`, line: 1, col: 27},
 		{name: "unknown slot", id: "OUI0063", html: `<Other Title="t"><template slot="zzz">x</template></Other>`, line: 1, col: 28},
+		{name: "invalid custom element name", id: "OUI0080", html: `<x-Chart></x-Chart>`, line: 1, col: 1},
+		{name: "reserved custom element name", id: "OUI0080", html: `<p>a</p><font-face></font-face>`, line: 1, col: 9},
+		{name: "ref in a list of values", id: "OUI0070", html: `<template each="{Items}" item="t" key="{t.ID}"><p ref="{t.Box}">x</p></template>`, line: 1, col: 51},
 		{name: "ref to a plain field", id: "OUI0070", html: `<p ref="Plain">x</p>`, line: 1, col: 4},
 		{name: "css bad syntax", id: "OUI0100", html: `<p>x</p>`, css: `p { color: red;`, line: 1, col: 3},
 		{name: "css unknown property", id: "OUI0101", html: `<p>x</p>`, css: `p { colour: red; }`, line: 1, col: 5},
@@ -143,8 +147,14 @@ func TestDiagnostics(t *testing.T) {
 // TestGolden compares the generated files with the committed ones and checks that a second run is
 // byte-identical.
 func TestGolden(t *testing.T) {
-	dir := filepath.Join("testdata", "counter")
-	in := gen.Input{Files: map[string]string{}, ImportPath: "example.test/counter"}
+	for _, name := range []string{"counter", "custom"} {
+		t.Run(name, func(t *testing.T) { golden(t, name) })
+	}
+}
+
+func golden(t *testing.T, name string) {
+	dir := filepath.Join("testdata", name)
+	in := gen.Input{Files: map[string]string{}, ImportPath: "example.test/" + name}
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -225,4 +235,32 @@ func TestErrorShapes(t *testing.T) {
 	if clean.Err() != nil {
 		t.Fatalf("clean run: %v", clean.Err())
 	}
+}
+
+// FuzzGenerate feeds arbitrary template text to the generator: it must answer with diagnostics or
+// code, never panic, and give the same answer twice.
+func FuzzGenerate(f *testing.F) {
+	for _, s := range []string{
+		`<x-chart a="{Count}" on:value-changed="Inc" style:color="red"><i slot="a">t</i></x-chart>`,
+		`<x-Chart></x-Chart>`, `<font-face/>`, `<x->`, `<template each="{Items}" item="t" key="{t.ID}"><b ref="{t.Box}"></b></template>`,
+		`<p>{Count}</p><Child Title="a"/>`, `<div style:color="">`, `<template if="{nil}">`,
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, html string) {
+		in := gen.Input{Files: map[string]string{"comp.go": baseGo, "Comp.html": html, "Other.html": `<slot name="a" />`}, ImportPath: "example.test/p"}
+		a, err := gen.Generate(in)
+		if err != nil {
+			return
+		}
+		b, _ := gen.Generate(in)
+		if len(a.Diagnostics) != len(b.Diagnostics) || len(a.Files) != len(b.Files) {
+			t.Fatalf("two runs differ")
+		}
+		for n, c := range a.Files {
+			if !bytes.Equal(c, b.Files[n]) {
+				t.Fatalf("%s differs between runs", n)
+			}
+		}
+	})
 }

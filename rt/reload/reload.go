@@ -13,6 +13,10 @@ import (
 // Generated code registers it from an init function; it is not written by hand.
 type Package = reloadimpl.Package
 
+// TypeSource is the Go source of a package that only supplies types to the
+// templates of a registered package.
+type TypeSource = reloadimpl.TypeSource
+
 // Register makes a package of components known to template reload.
 func Register(p Package) { reloadimpl.Register(p) }
 
