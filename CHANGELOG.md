@@ -28,6 +28,7 @@
 
 ### Fixed
 
+- Template reload for a component declared in `package main` (the shape of a small app) rendered blank and reported `reload: package main is not registered`: a running program's types report `main` as their package path, not the import path the generated code registers under. The package is now filed under both, and `examples/mainpkg` runs a built `main` program through a reload. The error for a package that is not registered now says to run `oneui generate` again and build with `-tags oneui_reload`.
 - `changeset.BubblesNot("scroll")` is true: a `scroll` event of an element does not bubble (CSSOM View). Nothing in the reference document raised `scroll` before, so no program saw the old answer; the function takes the type only, so a `scroll` of the document, which does bubble to the window, cannot be told apart.
 
 ## 1.0.1

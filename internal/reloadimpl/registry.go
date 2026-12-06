@@ -264,7 +264,7 @@ func defOf(c oneui.Component, name string) (*compDef, error) {
 	defer mu.Unlock()
 	p, ok := packages[t.PkgPath()]
 	if !ok {
-		return nil, fmt.Errorf("reload: package %s is not registered", t.PkgPath())
+		return nil, fmt.Errorf("reload: package %s is not registered: its generated reload_oneui.go was not built in (run `oneui generate` again and build with -tags oneui_reload)", t.PkgPath())
 	}
 	if err := p.load(); err != nil {
 		return nil, err
