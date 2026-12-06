@@ -222,9 +222,16 @@ func (e *emitter) goType(t *Type) string {
 	case KRef:
 		return "oneui.ElementRef"
 	case KFunc:
-		return "func()"
+		ps := make([]string, len(t.Params))
+		for i, p := range t.Params {
+			ps[i] = e.goType(p)
+		}
+		return "func(" + strings.Join(ps, ", ") + ")"
 	case KAny, KInvalid, KVoid:
 		return "any"
+	}
+	if t.Pkg != nil && t.Pkg != e.c.Pkg {
+		return e.pkgAlias(t.Pkg) + "." + t.GoSource
 	}
 	return t.String()
 }
@@ -756,7 +763,11 @@ func (e *emitter) child(ch *Child, sv, parent, before string, top bool) {
 		name := p.Field.Name
 		switch {
 		case p.Callback != nil:
-			e.w("%s.Set%s(func() {\n", v, name)
+			var sig []string
+			for i, an := range p.CallbackArgs {
+				sig = append(sig, an+" "+e.goType(p.Field.Type.Params[i]))
+			}
+			e.w("%s.Set%s(func(%s) {\n", v, name, strings.Join(sig, ", "))
 			e.stmts(p.Callback, nil)
 			e.w("})\n")
 		case p.Expr != nil:

@@ -23,6 +23,7 @@ func init() {
 		Components: map[string]func() oneui.Component{
 			"List": func() oneui.Component { return &List{} },
 		},
+		Methods: map[string]any{},
 	})
 }
 

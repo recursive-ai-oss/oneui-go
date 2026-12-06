@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io/fs"
 	"reflect"
+	"strings"
 	"sync"
 
 	"recursiveai.org/go/oneui"
@@ -41,6 +42,40 @@ type Package struct {
 	Components map[string]func() oneui.Component
 	// Consts holds the package-level constants templates may name.
 	Consts map[string]any
+	// Methods holds the unexported methods of the package's components as method expressions,
+	// keyed "Type.name". Reflection cannot call an unexported method, and templates may name one
+	// as a handler.
+	Methods map[string]any
+}
+
+// hidden holds the registered unexported methods: receiver type, then method name.
+var hidden = map[reflect.Type]map[string]reflect.Value{}
+
+// hiddenMethod binds the registered unexported method name to the receiver v, or returns the zero
+// Value when there is none.
+func hiddenMethod(v reflect.Value, name string) reflect.Value {
+	mu.Lock()
+	fn, ok := hidden[v.Type()][name]
+	mu.Unlock()
+	if !ok {
+		return reflect.Value{}
+	}
+	ft := fn.Type()
+	in := make([]reflect.Type, 0, ft.NumIn()-1)
+	for i := 1; i < ft.NumIn(); i++ {
+		in = append(in, ft.In(i))
+	}
+	out := make([]reflect.Type, ft.NumOut())
+	for i := range out {
+		out[i] = ft.Out(i)
+	}
+	bound := reflect.FuncOf(in, out, ft.IsVariadic())
+	return reflect.MakeFunc(bound, func(args []reflect.Value) []reflect.Value {
+		if ft.IsVariadic() {
+			return fn.CallSlice(append([]reflect.Value{v}, args...))
+		}
+		return fn.Call(append([]reflect.Value{v}, args...))
+	})
 }
 
 var (
@@ -62,7 +97,31 @@ type pkgState struct {
 func Register(p Package) {
 	mu.Lock()
 	defer mu.Unlock()
-	packages[p.ImportPath] = &pkgState{Package: p}
+	st := &pkgState{Package: p}
+	for key, f := range p.Methods {
+		fv := reflect.ValueOf(f)
+		if fv.Kind() != reflect.Func || fv.Type().NumIn() == 0 {
+			continue
+		}
+		rt := fv.Type().In(0)
+		if hidden[rt] == nil {
+			hidden[rt] = map[string]reflect.Value{}
+		}
+		hidden[rt][key[strings.LastIndexByte(key, '.')+1:]] = fv
+	}
+	packages[p.ImportPath] = st
+	// reflect reports the path of a main package as "main", not its import path, so a program's own
+	// components would never be found. Register the package under the path its types report as well.
+	for _, mk := range p.Components {
+		t := reflect.TypeOf(mk())
+		for t.Kind() == reflect.Pointer {
+			t = t.Elem()
+		}
+		if rp := t.PkgPath(); rp != "" && rp != p.ImportPath {
+			packages[rp] = st
+		}
+		break
+	}
 }
 
 // Available reports whether template reload is present in this program. It is true for every

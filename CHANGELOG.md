@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Templates can call exported methods of the row type inside an `each` block: `{r.IsHeader()}`, `{r.Label("> ")}`. The same rules as for the component's own methods apply (arguments checked against the parameters, a single result usable as a value); an unknown method is `OUI0031`, a wrong argument is `OUI0032`.
+- Stylesheets accept `font-variant-numeric` with the values of CSS Fonts 4 section 6.7 (`normal`, `lining-nums`, `oldstyle-nums`, `proportional-nums`, `tabular-nums`, `diagonal-fractions`, `stacked-fractions`, `ordinal`, `slashed-zero`).
+- Callback parameters can take arguments: a field `OnPick func(string)` or `OnFlag func(bool)` is set with `OnPick="{func(v string) { Pick(v) }}"`, naming each argument and writing its type as the field does. `func()` callbacks work as before. Parameters can also be of a named type whose underlying type is a predeclared one (`type Variant string`): a literal such as `Variant="outline"` is accepted, and an expression must have that same type.
+- Template reload (`oneui_reload`) can run handlers that are unexported methods (`on:click="click"`): the generated registration lists them. Generated files from earlier versions keep working but cannot call such handlers; run `go generate` again.
+- Template reload registers a `main` package under the path its types report at run time, so a program needs no hand-written registration of its own components.
+
 ## 1.0.1
 
 ### Fixed

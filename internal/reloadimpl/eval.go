@@ -211,9 +211,9 @@ func (e *env) ident(x *ast.Ident, uses map[*ast.Ident]compiler.Use) reflect.Valu
 			}
 			return f
 		case compiler.UseComputed:
-			return callValue(e.in.rv.MethodByName(x.Name), nil)
+			return callValue(methodOf(e.in.rv, x.Name), nil)
 		case compiler.UseMethod:
-			return e.in.rv.MethodByName(x.Name)
+			return methodOf(e.in.rv, x.Name)
 		case compiler.UseRow:
 			if r := e.row(x.Name); r != nil {
 				return r.get()
@@ -254,13 +254,13 @@ func methodOf(v reflect.Value, name string) reflect.Value {
 	if !v.IsValid() {
 		return reflect.Value{}
 	}
+	if v.Kind() != reflect.Pointer && v.CanAddr() {
+		v = v.Addr()
+	}
 	if m := v.MethodByName(name); m.IsValid() {
 		return m
 	}
-	if v.Kind() != reflect.Pointer && v.CanAddr() {
-		return v.Addr().MethodByName(name)
-	}
-	return reflect.Value{}
+	return hiddenMethod(v, name)
 }
 
 func callValue(m reflect.Value, args []reflect.Value) reflect.Value {
@@ -306,7 +306,7 @@ func (e *env) call(x *ast.CallExpr, uses map[*ast.Ident]compiler.Use) reflect.Va
 			}
 		}
 		if u, ok := uses[f]; ok && (u == compiler.UseMethod || u == compiler.UseComputed) {
-			return callValue(e.in.rv.MethodByName(f.Name), args())
+			return callValue(methodOf(e.in.rv, f.Name), args())
 		}
 		if v, ok := e.locals[f.Name]; ok && v.Kind() == reflect.Func {
 			return callValue(v, args())

@@ -1,0 +1,10 @@
+<div>
+  <Button OnClick="{func() { Inc() }}">Clicked {Count} times</Button>
+  <Button Value="one" Style="outline" Wide="true" OnPick="{func(v string) { Pick(v) }}" OnFlag="{func(w bool) { Mark(w) }}">Pick</Button>
+  <p>{Picked}/{Flag}</p>
+  <ul>
+    <template each="{Rows}" item="r" key="{r.Title}">
+      <li class:head="{r.IsHeader()}">{r.Label("> ")}</li>
+    </template>
+  </ul>
+</div>

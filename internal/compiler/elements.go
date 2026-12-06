@@ -827,8 +827,43 @@ func (k *checker) callbackParam(p *ChildParam, te *template.Expr) *ChildParam {
 		return nil
 	}
 	fl, ok := n.(*ast.FuncLit)
-	if !ok || len(fl.Type.Params.List) != 0 || fl.Type.Results != nil {
-		k.diag("OUI0032", k.offOf(c, n.Pos()), "%s is a callback: write {func() { Method(args) }}", p.Field.Name)
+	want := p.Field.Type.Params
+	if ok && fl.Type.Results == nil && len(fl.Type.Params.List) > 0 {
+		// func(a, b string): one name per argument, each type written as the parameter's own type
+		var names []string
+		var tails []string
+		for _, f := range fl.Type.Params.List {
+			for _, id := range f.Names {
+				names = append(names, id.Name)
+				tails = append(tails, typeTail(f.Type))
+			}
+			if len(f.Names) == 0 {
+				ok = false
+			}
+		}
+		if ok && len(names) == len(want) {
+			vars := map[string]*Type{}
+			for i, nm := range names {
+				if nm == "_" || vars[nm] != nil || tails[i] != want[i].String() {
+					ok = false
+					break
+				}
+				vars[nm] = want[i]
+			}
+			if ok {
+				saved := k.sc
+				k.sc = &scope{parent: saved, vars: vars, kind: UseLocal}
+				defer func() { k.sc = saved }()
+				p.CallbackArgs = names
+			}
+		} else {
+			ok = false
+		}
+	} else if ok && len(want) != 0 {
+		ok = false
+	}
+	if !ok || fl.Type.Results != nil || (len(p.CallbackArgs) == 0 && len(fl.Type.Params.List) != 0) {
+		k.diag("OUI0032", k.offOf(c, n.Pos()), "%s is a callback: write {%s { Method(args) }}", p.Field.Name, p.Field.Type)
 		return nil
 	}
 	c.event = false

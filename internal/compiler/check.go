@@ -337,25 +337,7 @@ func (k *checker) call(c *exprCtx, e *ast.CallExpr) *Type {
 			if m, ok := k.comp.Methods[f.Name]; ok {
 				c.uses[f] = UseMethod
 				c.other = true
-				if len(e.Args) != len(m.Params) {
-					return k.errAt(c, e, "OUI0032", "%s takes %d arguments, not %d", f.Name, len(m.Params), len(e.Args))
-				}
-				for i, a := range e.Args {
-					t := k.typeOf(c, a)
-					if bad(t) {
-						return t
-					}
-					if pt := m.Params[i].Type; pt != nil && pt.Kind != KInvalid && !assignable(pt, t) {
-						return k.errAt(c, a, "OUI0032", "cannot pass %s as %s to %s", t, pt, f.Name)
-					}
-				}
-				switch {
-				case m.Results == 0:
-					return &Type{Kind: KVoid}
-				case m.Result != nil && m.Result.Kind != KInvalid:
-					return m.Result
-				}
-				return &Type{Kind: KAny}
+				return k.callMethod(c, e, f.Name, m)
 			}
 		}
 		return k.errAt(c, f, "OUI0031", "%s is not a function a binding can call", f.Name)
@@ -381,6 +363,11 @@ func (k *checker) call(c *exprCtx, e *ast.CallExpr) *Type {
 		x := k.typeOf(c, f.X)
 		if bad(x) {
 			return x
+		}
+		if x.Kind == KRecord && ast.IsExported(f.Sel.Name) {
+			if m, ok := x.Rec.Methods[f.Sel.Name]; ok {
+				return k.callMethod(c, e, x.Name+"."+f.Sel.Name, m)
+			}
 		}
 		if x.Kind == KAny {
 			for _, a := range e.Args {
@@ -410,6 +397,10 @@ func assignable(dst, src *Type) bool {
 		return false
 	}
 	if dst.Kind != src.Kind {
+		return false
+	}
+	// A named type (type Variant string) takes only its own values or an untyped constant.
+	if (dst.Pkg != nil || src.Pkg != nil) && dst.Kind != KFunc && dst.GoSource != src.GoSource {
 		return false
 	}
 	switch dst.Kind {
@@ -543,4 +534,27 @@ func (k *checker) target(c *exprCtx, e ast.Expr) (*Type, *Write) {
 		return nil, nil
 	}
 	return t, &Write{Field: f, Mutates: mutates}
+}
+
+// callMethod checks a call of method m (of the component or of a row's struct) and returns its result type.
+func (k *checker) callMethod(c *exprCtx, e *ast.CallExpr, name string, m *Method) *Type {
+	if len(e.Args) != len(m.Params) {
+		return k.errAt(c, e, "OUI0032", "%s takes %d arguments, not %d", name, len(m.Params), len(e.Args))
+	}
+	for i, a := range e.Args {
+		t := k.typeOf(c, a)
+		if bad(t) {
+			return t
+		}
+		if pt := m.Params[i].Type; pt != nil && pt.Kind != KInvalid && !assignable(pt, t) {
+			return k.errAt(c, a, "OUI0032", "cannot pass %s as %s to %s", t, pt, name)
+		}
+	}
+	switch {
+	case m.Results == 0:
+		return &Type{Kind: KVoid}
+	case m.Result != nil && m.Result.Kind != KInvalid:
+		return m.Result
+	}
+	return &Type{Kind: KAny}
 }
