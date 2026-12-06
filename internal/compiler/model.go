@@ -41,6 +41,7 @@ type Type struct {
 	Untyped  bool    // an untyped constant: converts to any type of the same family
 	GoSource string  // the type as written in Go, used by the code generator
 	Params   []*Type // KFunc: the parameter types of a callback
+	Ptr      bool    // KRecord: a pointer to the struct
 	// Pkg is the package that declares a named type (a `type Variant string`); nil for predeclared types.
 	Pkg *Package
 }
@@ -64,6 +65,9 @@ func (t *Type) String() string {
 		return "invalid"
 	}
 	if t.GoSource != "" {
+		if t.Ptr {
+			return "*" + t.GoSource
+		}
 		return t.GoSource
 	}
 	switch t.Kind {
@@ -88,6 +92,9 @@ func (t *Type) String() string {
 		}
 		return "func(" + strings.Join(ps, ", ") + ")"
 	case KRecord:
+		if t.Ptr {
+			return "*" + t.Name
+		}
 		return t.Name
 	case KRef:
 		return "oneui.ElementRef"
@@ -189,14 +196,23 @@ type Package struct {
 	Named      map[string]*Type // named types whose underlying type is a predeclared one: type Variant string
 	Files      []string         // Go file names in order
 	methods    map[string]bool
-	ctors      map[string]bool // NewX functions taking nothing and returning *X
+	ctors      map[string]bool    // NewX functions taking nothing and returning *X
+	imports    []importSpec       // the imports of the package's files
+	deps       []*Package         // loaded packages whose types a field may name as pkg.Type
+	foreign    map[string]*Record // structs of dependencies as seen from this package
+	typesOnly  bool               // a library used for its types, not its components
 }
 
+// importSpec is one import declaration of a package's files.
+type importSpec struct{ alias, path string }
+
 // loadPackage parses the Go files of one directory.
-func loadPackage(dir, importPath string, files map[string]string) (*Package, error) {
+//
+// deps are packages already loaded whose types the package may name through its imports.
+func loadPackage(dir, importPath string, files map[string]string, deps ...*Package) (*Package, error) {
 	pkg := &Package{Dir: dir, ImportPath: importPath, Comps: map[string]*Component{}, Records: map[string]*Record{},
 		Consts: map[string]*Type{}, Dups: map[string]bool{}, Nested: map[string]bool{}, Shapes: map[string]shape{}, Named: map[string]*Type{},
-		methods: map[string]bool{}, ctors: map[string]bool{}}
+		methods: map[string]bool{}, ctors: map[string]bool{}, deps: deps, foreign: map[string]*Record{}}
 	names := make([]string, 0, len(files))
 	for n := range files {
 		names = append(names, n)
@@ -220,6 +236,17 @@ func loadPackage(dir, importPath string, files map[string]string) (*Package, err
 			pkg.Name = f.Name.Name
 		}
 		asts = append(asts, f)
+		for _, im := range f.Imports {
+			ip, err := strconv.Unquote(im.Path.Value)
+			if err != nil {
+				continue
+			}
+			spec := importSpec{path: ip}
+			if im.Name != nil {
+				spec.alias = im.Name.Name
+			}
+			pkg.imports = append(pkg.imports, spec)
+		}
 	}
 	for _, f := range asts {
 		for _, d := range f.Decls {
@@ -447,7 +474,11 @@ func (p *Package) typeOf(e ast.Expr) *Type {
 		}
 	case *ast.ArrayType:
 		if e.Len == nil {
-			return &Type{Kind: KSlice, Elem: p.typeOf(e.Elt)}
+			el := p.typeOf(e.Elt)
+			if el.Kind == KInvalid {
+				break // a list of something the checker cannot model is not modelled
+			}
+			return &Type{Kind: KSlice, Elem: el}
 		}
 	case *ast.FuncType:
 		if e.Results != nil && len(e.Results.List) > 0 {
@@ -473,12 +504,89 @@ func (p *Package) typeOf(e ast.Expr) *Type {
 		if e.Sel.Name == "Ref" || e.Sel.Name == "ElementRef" {
 			return &Type{Kind: KRef}
 		}
+		if t := p.foreignType(e); t != nil {
+			return t
+		}
 	case *ast.StarExpr:
 		if s, ok := e.X.(*ast.SelectorExpr); ok && (s.Sel.Name == "Ref" || s.Sel.Name == "ElementRef") {
 			return &Type{Kind: KRef}
 		}
+		if t := p.typeOf(e.X); t.Kind == KRecord && !t.Ptr {
+			pt := *t
+			pt.Ptr = true
+			return &pt
+		}
 	}
 	return &Type{Kind: KInvalid}
+}
+
+// foreignType models pkg.Name when pkg is an import of this package that was loaded as a
+// dependency: a struct or a named basic type declared there. Only exported fields of a struct
+// are visible, as they are to Go code in this package.
+func (p *Package) foreignType(e *ast.SelectorExpr) *Type {
+	q, ok := e.X.(*ast.Ident)
+	if !ok || !e.Sel.IsExported() {
+		return nil
+	}
+	for _, im := range p.imports {
+		for _, d := range p.deps {
+			if d.ImportPath != im.path || (im.alias != q.Name && !(im.alias == "" && d.Name == q.Name)) || d.Dups[e.Sel.Name] {
+				continue
+			}
+			if r, ok := d.Records[e.Sel.Name]; ok {
+				return p.qualify(&Type{Kind: KRecord, Name: r.Name, Rec: r}, d)
+			}
+			if t, ok := d.Named[e.Sel.Name]; ok {
+				return t
+			}
+		}
+	}
+	return nil
+}
+
+// qualify rewrites a type declared in package d, as d's own code names it, to the type as seen
+// from this package: structs carry d and their exported fields and methods are qualified too.
+func (p *Package) qualify(t *Type, d *Package) *Type {
+	switch t.Kind {
+	case KSlice:
+		q := *t
+		q.Elem = p.qualify(t.Elem, d)
+		return &q
+	case KRecord:
+		if t.Pkg != nil {
+			return t
+		}
+		key := d.ImportPath + "." + t.Name
+		v, ok := p.foreign[key]
+		if !ok {
+			r := t.Rec
+			v = &Record{Name: r.Name, Fields: map[string]*Type{}, Methods: map[string]*Method{}}
+			p.foreign[key] = v // before the fields: a struct may contain itself
+			for _, n := range r.Order {
+				if ast.IsExported(n) {
+					v.Fields[n] = p.qualify(r.Fields[n], d)
+					v.Order = append(v.Order, n)
+				}
+			}
+			for n, m := range r.Methods {
+				qm := *m
+				qm.Params = make([]*MethodParam, len(m.Params))
+				for i, mp := range m.Params {
+					c := *mp
+					c.Type = p.qualify(mp.Type, d)
+					qm.Params[i] = &c
+				}
+				if m.Result != nil {
+					qm.Result = p.qualify(m.Result, d)
+				}
+				v.Methods[n] = &qm
+			}
+		}
+		q := *t
+		q.Rec, q.Pkg, q.GoSource = v, d, t.Name
+		return &q
+	}
+	return t
 }
 
 // fillComponent reads the fields of a component struct.

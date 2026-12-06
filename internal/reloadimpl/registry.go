@@ -38,6 +38,9 @@ type Package struct {
 	Files embed.FS
 	// Libraries lists the import paths of the packages whose components the templates use.
 	Libraries []string
+	// TypeSources are the Go sources of packages the templates take types from (a list of
+	// pkg.Block in a field), dependencies first. Reload checks templates against them.
+	TypeSources []TypeSource
 	// Components creates a component of the package by type name.
 	Components map[string]func() oneui.Component
 	// Consts holds the package-level constants templates may name.
@@ -46,6 +49,13 @@ type Package struct {
 	// keyed "Type.name". Reflection cannot call an unexported method, and templates may name one
 	// as a handler.
 	Methods map[string]any
+}
+
+// TypeSource is the Go source of one package that only supplies types.
+type TypeSource struct {
+	ImportPath string
+	// Files maps file names to the text of the package's Go files.
+	Files map[string]string
 }
 
 // hidden holds the registered unexported methods: receiver type, then method name.
@@ -202,6 +212,13 @@ func (p *pkgState) analyze(replace map[string]string) (*compiler.Analysis, error
 	}
 	for n, t := range replace {
 		in.Files[n] = t
+	}
+	for i, ts := range p.TypeSources {
+		dir := fmt.Sprintf("typ%d", i)
+		for n, t := range ts.Files {
+			in.Files[dir+"/"+n] = t
+		}
+		in.Libraries = append(in.Libraries, compiler.Library{Dir: dir, ImportPath: ts.ImportPath, TypesOnly: true})
 	}
 	for i, path := range p.Libraries {
 		lib, ok := packages[path]

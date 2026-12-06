@@ -675,3 +675,39 @@ func TestQueryNotFoundAndNodeActions(t *testing.T) {
 		t.Fatalf("box %v %v", r, ok)
 	}
 }
+
+// A scroll request that moves an element's offsets raises a scroll event at it, once; one that
+// leaves them where they were raises none (CSSOM View).
+func TestScrollRequestsRaiseScrollEvents(t *testing.T) {
+	b := newBuilder(t)
+	sc := b.el(1, "div", "id", "sc")
+	b.set(sc, changeset.SetStyle, "overflow", "auto")
+	inner := b.el(sc, "div", "id", "inner")
+	b.set(sc, changeset.AddListener, "scroll", "")
+	b.flush()
+	_ = b.d.SetScrollMetrics("#sc", changeset.ScrollMetrics{ScrollWidth: 100, ScrollHeight: 900, ClientWidth: 100, ClientHeight: 100})
+	_ = b.d.SetBox("#sc", changeset.Rect{X: 0, Y: 0, W: 100, H: 100})
+	_ = b.d.SetBox("#inner", changeset.Rect{X: 0, Y: 500, W: 50, H: 20})
+	var got []string
+	b.d.SetDispatcher(&recorder{each: func(n changeset.NodeID, ev *changeset.Event) {
+		got = append(got, ev.Type+"@"+string(rune('0'+int(n))))
+	}})
+	scroll := func(c changeset.Change) []string {
+		got = nil
+		b.buf = append(b.buf, c)
+		b.flush()
+		return got
+	}
+	if g := scroll(changeset.Change{Kind: changeset.ScrollTo, Node: sc, Value: "40"}); len(g) != 1 || !strings.HasPrefix(g[0], "scroll@") {
+		t.Fatalf("ScrollTo raised %v", g)
+	}
+	if g := scroll(changeset.Change{Kind: changeset.ScrollTo, Node: sc, Value: "40"}); len(g) != 0 {
+		t.Fatalf("a scroll to the same place raised %v", g)
+	}
+	if g := scroll(changeset.Change{Kind: changeset.ScrollBy, Node: sc, Value: "10"}); len(g) != 1 {
+		t.Fatalf("ScrollBy raised %v", g)
+	}
+	if g := scroll(changeset.Change{Kind: changeset.ScrollIntoView, Node: inner, Name: "start", Value: "nearest"}); len(g) != 1 {
+		t.Fatalf("ScrollIntoView raised %v", g)
+	}
+}

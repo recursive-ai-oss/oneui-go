@@ -559,3 +559,25 @@ func StableRows(positions []int) []bool {
 	}
 	return stable
 }
+
+// RowItem is implemented by the element type of an each block's list when its
+// rows can tell whether they need to be read again. A list of plain value
+// types (numbers, strings, booleans and arrays or structs of them) skips the
+// rows whose item did not change on its own. An item that holds a pointer,
+// slice, map or interface can change behind an unchanged value, so by default
+// every row of such a list is read again on each update, which costs time on
+// a long list. When the item type has a Same method, a row whose item has not
+// changed and whose index is the same keeps its row bindings as they are:
+// only bindings that also read component state still run, when that state
+// changes.
+//
+// Same reports whether the item is, for everything a template reads from it,
+// the same as previous, the item the row showed at the last update. It runs
+// on the context's goroutine and must be cheap and free of side effects. It
+// must return false when in doubt: a wrong true leaves a row showing old
+// values. For a pointer item, previous is the same pointer the row held, so
+// Same cannot see a change made through it unless the item keeps a version
+// number the row's last render can be compared with.
+type RowItem[T any] interface {
+	Same(previous T) bool
+}

@@ -57,7 +57,7 @@ type Result struct {
 func structural(id string) bool {
 	switch id {
 	case "OUI0004", "OUI0010", "OUI0011", "OUI0012", "OUI0013", "OUI0014", "OUI0015",
-		"OUI0020", "OUI0040", "OUI0050", "OUI0051", "OUI0052":
+		"OUI0020", "OUI0040", "OUI0050", "OUI0051", "OUI0052", "OUI0080":
 		return true
 	}
 	return false

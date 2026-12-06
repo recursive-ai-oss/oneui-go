@@ -345,6 +345,14 @@ func (in *instance) elem(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env,
 			rt.Ref(s, r, n)
 		}
 	}
+	if el.RefExpr != nil {
+		// The item is a pointer, so the field is addressable.
+		if v := e.expr(el.RefExpr); v.CanAddr() {
+			if r, ok := v.Addr().Interface().(*oneui.ElementRef); ok {
+				rt.Ref(s, r, n)
+			}
+		}
+	}
 	return in.block(el.Children, s, e, n, 0, false, kr)
 }
 
