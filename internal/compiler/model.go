@@ -25,7 +25,7 @@ const (
 	KBool
 	KString
 	KSlice
-	KFunc   // func(): a callback ("action")
+	KFunc   // func(...): a callback ("action"), with its parameter types in Type.Params
 	KRecord // a named struct declared in the package
 	KRef    // oneui.ElementRef, the reference to an element
 	KAny    // the event payload and other values the checker lets through
@@ -40,6 +40,9 @@ type Type struct {
 	Rec      *Record // KRecord
 	Untyped  bool    // an untyped constant: converts to any type of the same family
 	GoSource string  // the type as written in Go, used by the code generator
+	Params   []*Type // KFunc: the parameter types of a callback
+	// Pkg is the package that declares a named type (a `type Variant string`); nil for predeclared types.
+	Pkg *Package
 }
 
 // Record is a struct type of the package a template may read fields of.
@@ -47,6 +50,8 @@ type Record struct {
 	Name   string
 	Fields map[string]*Type
 	Order  []string
+	// Methods are the exported methods a template may call on a value of the type.
+	Methods map[string]*Method
 }
 
 func (t *Type) numeric() bool {
@@ -77,7 +82,11 @@ func (t *Type) String() string {
 	case KSlice:
 		return "[]" + t.Elem.String()
 	case KFunc:
-		return "func()"
+		ps := make([]string, len(t.Params))
+		for i, p := range t.Params {
+			ps[i] = p.String()
+		}
+		return "func(" + strings.Join(ps, ", ") + ")"
 	case KRecord:
 		return t.Name
 	case KRef:
@@ -177,7 +186,8 @@ type Package struct {
 	Dups       map[string]bool // type names declared more than once
 	Nested     map[string]bool // type names declared inside functions
 	Shapes     map[string]shape
-	Files      []string // Go file names in order
+	Named      map[string]*Type // named types whose underlying type is a predeclared one: type Variant string
+	Files      []string         // Go file names in order
 	methods    map[string]bool
 	ctors      map[string]bool // NewX functions taking nothing and returning *X
 }
@@ -185,7 +195,7 @@ type Package struct {
 // loadPackage parses the Go files of one directory.
 func loadPackage(dir, importPath string, files map[string]string) (*Package, error) {
 	pkg := &Package{Dir: dir, ImportPath: importPath, Comps: map[string]*Component{}, Records: map[string]*Record{},
-		Consts: map[string]*Type{}, Dups: map[string]bool{}, Nested: map[string]bool{}, Shapes: map[string]shape{},
+		Consts: map[string]*Type{}, Dups: map[string]bool{}, Nested: map[string]bool{}, Shapes: map[string]shape{}, Named: map[string]*Type{},
 		methods: map[string]bool{}, ctors: map[string]bool{}}
 	names := make([]string, 0, len(files))
 	for n := range files {
@@ -218,6 +228,13 @@ func loadPackage(dir, importPath string, files map[string]string) (*Package, err
 				for _, s := range d.Specs {
 					switch s := s.(type) {
 					case *ast.TypeSpec:
+						if id, ok := s.Type.(*ast.Ident); ok && s.TypeParams == nil && !s.Assign.IsValid() {
+							if bt := basicType(id.Name); bt != nil {
+								nt := *bt
+								nt.GoSource, nt.Pkg = s.Name.Name, pkg
+								pkg.Named[s.Name.Name] = &nt
+							}
+						}
 						seen[s.Name.Name]++
 						if seen[s.Name.Name] > 1 {
 							pkg.Dups[s.Name.Name] = true
@@ -262,7 +279,7 @@ func loadPackage(dir, importPath string, files map[string]string) (*Package, err
 	// record shells first so field types can refer to each other
 	for _, s := range structs {
 		if !embedsBase(s.st) {
-			pkg.Records[s.spec.Name.Name] = &Record{Name: s.spec.Name.Name, Fields: map[string]*Type{}}
+			pkg.Records[s.spec.Name.Name] = &Record{Name: s.spec.Name.Name, Fields: map[string]*Type{}, Methods: map[string]*Method{}}
 		}
 	}
 	for _, s := range structs {
@@ -289,8 +306,9 @@ func loadPackage(dir, importPath string, files map[string]string) (*Package, err
 			if !ok || fd.Recv == nil || len(fd.Recv.List) != 1 {
 				continue
 			}
-			c := pkg.Comps[recvName(fd.Recv.List[0].Type)]
-			if c == nil {
+			rn := recvName(fd.Recv.List[0].Type)
+			c, rec := pkg.Comps[rn], pkg.Records[rn]
+			if c == nil && rec == nil {
 				continue
 			}
 			m := &Method{Name: fd.Name.Name}
@@ -320,7 +338,11 @@ func loadPackage(dir, importPath string, files map[string]string) (*Package, err
 					m.Result = pkg.typeOf(fd.Type.Results.List[0].Type)
 				}
 			}
-			c.Methods[m.Name] = m
+			if c != nil {
+				c.Methods[m.Name] = m
+			} else if fd.Name.IsExported() {
+				rec.Methods[m.Name] = m
+			}
 		}
 	}
 	return pkg, nil
@@ -420,14 +442,33 @@ func (p *Package) typeOf(e ast.Expr) *Type {
 		if r, ok := p.Records[e.Name]; ok {
 			return &Type{Kind: KRecord, Name: r.Name, Rec: r}
 		}
+		if t, ok := p.Named[e.Name]; ok && !p.Dups[e.Name] {
+			return t
+		}
 	case *ast.ArrayType:
 		if e.Len == nil {
 			return &Type{Kind: KSlice, Elem: p.typeOf(e.Elt)}
 		}
 	case *ast.FuncType:
-		if (e.Params == nil || len(e.Params.List) == 0) && e.Results == nil {
-			return &Type{Kind: KFunc}
+		if e.Results != nil && len(e.Results.List) > 0 {
+			break
 		}
+		t := &Type{Kind: KFunc}
+		if e.Params != nil {
+			for _, f := range e.Params.List {
+				if _, variadic := f.Type.(*ast.Ellipsis); variadic {
+					return &Type{Kind: KInvalid}
+				}
+				pt := p.typeOf(f.Type)
+				if pt.Kind == KInvalid || pt.Kind == KFunc || pt.Kind == KRef {
+					return &Type{Kind: KInvalid}
+				}
+				for range max(len(f.Names), 1) {
+					t.Params = append(t.Params, pt)
+				}
+			}
+		}
+		return t
 	case *ast.SelectorExpr:
 		if e.Sel.Name == "Ref" || e.Sel.Name == "ElementRef" {
 			return &Type{Kind: KRef}

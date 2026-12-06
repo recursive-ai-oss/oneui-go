@@ -49,6 +49,8 @@ func TestCheckDecl(t *testing.T) {
 		{"flex-direction", "var(--d)", ""}, {"flex-direction", "inherit", ""}, {"line-height", "1.5", ""},
 		{"line-height", "bogus", "OUI0102"}, {"z-index", "10", ""}, {"width", "", "OUI0102"}, {"width", "calc(1px", "OUI0102"},
 		{"cursor", "pointer", ""},
+		{"font-variant-numeric", "tabular-nums", ""}, {"font-variant-numeric", "normal", ""}, {"font-variant-numeric", "oldstyle-nums diagonal-fractions slashed-zero", ""},
+		{"font-variant-numeric", "tabular", "OUI0102"}, {"font-variant-numeric", "var(--n)", ""},
 	} {
 		if id, _ := CheckDecl(tc.name, tc.value); id != tc.id {
 			t.Errorf("%s: %s: got %q, want %q", tc.name, tc.value, id, tc.id)

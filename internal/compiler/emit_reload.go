@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"fmt"
+	"go/ast"
 	"path"
 	"sort"
 	"strings"
@@ -77,6 +78,20 @@ func (g *generator) emitReload(comps []*Component) ([]byte, error) {
 		}
 		e.w("\t\t},\n")
 	}
+	e.w("\t\tMethods: map[string]any{\n")
+	for _, n := range names {
+		var ms []string
+		for m := range main.Comps[n].Methods {
+			if !ast.IsExported(m) {
+				ms = append(ms, m)
+			}
+		}
+		sort.Strings(ms)
+		for _, m := range ms {
+			e.w("\t\t\t%q: (*%s).%s,\n", n+"."+m, n, m)
+		}
+	}
+	e.w("\t\t},\n")
 	e.w("\t})\n}\n")
 	for _, c := range comps {
 		e.w("\n// Build creates the nodes of %s from its template, which can be reloaded.\n", c.Name)

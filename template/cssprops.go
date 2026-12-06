@@ -141,6 +141,7 @@ var cssProperties = map[string]struct{}{
 	"font-stretch":               {},
 	"font-style":                 {},
 	"font-variant":               {},
+	"font-variant-numeric":       {},
 	"font-weight":                {},
 	"gap":                        {},
 	"grid":                       {},

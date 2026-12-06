@@ -26,6 +26,8 @@ type Todo struct {
 	Done  bool
 }
 
+func (t Todo) Label(prefix string) string { return prefix + t.Title }
+
 type Comp struct {
 	oneui.Base
 	Count int    ` + "`oneui:\"state\"`" + `
@@ -50,6 +52,7 @@ type Child struct {
 	oneui.Base
 	Title string ` + "`oneui:\"param,required\"`" + `
 	Size  int    ` + "`oneui:\"param\"`" + `
+	OnPick func(string) ` + "`oneui:\"param\"`" + `
 }
 `
 
@@ -98,6 +101,9 @@ func TestDiagnostics(t *testing.T) {
 		{name: "unknown parameter", id: "OUI0060", html: `<Child Title="a" Nope="b" />`, line: 1, col: 18},
 		{name: "missing parameter", id: "OUI0061", html: `<Child />`, line: 1, col: 1},
 		{name: "bad parameter value", id: "OUI0062", html: `<Child Title="a" Size="big" />`, line: 1, col: 18},
+		{name: "unknown row method", id: "OUI0031", html: `<template each="{Items}" item="t" key="{t.ID}"><p>{t.Nope()}</p></template>`, line: 1, col: 54},
+		{name: "row method arguments", id: "OUI0032", html: `<template each="{Items}" item="t" key="{t.ID}"><p>{t.Label()}</p></template>`, line: 1, col: 52},
+		{name: "callback signature", id: "OUI0032", html: `<Child Title="a" OnPick="{func() { Inc() }}" />`, line: 1, col: 27},
 		{name: "unknown slot", id: "OUI0063", html: `<Other Title="t"><template slot="zzz">x</template></Other>`, line: 1, col: 28},
 		{name: "ref to a plain field", id: "OUI0070", html: `<p ref="Plain">x</p>`, line: 1, col: 4},
 		{name: "css bad syntax", id: "OUI0100", html: `<p>x</p>`, css: `p { color: red;`, line: 1, col: 3},

@@ -357,7 +357,7 @@ func (in *instance) listener(l *compiler.Listener, n oneui.NodeID, s *rt.Scope, 
 			case l.Inline != nil:
 				h.run(l.Inline)
 			default:
-				m := in.rv.MethodByName(l.Method.Name)
+				m := methodOf(in.rv, l.Method.Name)
 				var args []reflect.Value
 				if l.Payload {
 					args = append(args, reflect.ValueOf(ev))
@@ -503,8 +503,20 @@ func (in *instance) child(ch *compiler.Child, s *rt.Scope, e *env, parent, befor
 		case p.Callback != nil:
 			m := crv.MethodByName("Set" + name)
 			ft := m.Type().In(0)
-			fn := reflect.MakeFunc(ft, func([]reflect.Value) []reflect.Value {
-				in.guard(func() { e.run(p.Callback) })
+			fn := reflect.MakeFunc(ft, func(args []reflect.Value) []reflect.Value {
+				ce := e
+				if len(p.CallbackArgs) > 0 {
+					c := *e
+					c.locals = map[string]reflect.Value{}
+					for k, v := range e.locals {
+						c.locals[k] = v
+					}
+					for i, nm := range p.CallbackArgs {
+						c.locals[nm] = args[i]
+					}
+					ce = &c
+				}
+				in.guard(func() { ce.run(p.Callback) })
 				return nil
 			})
 			set(name, fn)

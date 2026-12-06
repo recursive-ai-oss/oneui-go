@@ -174,6 +174,8 @@ type ChildParam struct {
 	Expr     *Expr
 	Parts    []IPart // text and expressions mixed into a string parameter
 	Callback *Stmts
+	// CallbackArgs names the arguments of a callback that takes some, in order.
+	CallbackArgs []string
 }
 
 // SlotFill is the content a parent passes into a named slot ("" is the default one).
