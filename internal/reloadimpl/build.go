@@ -324,6 +324,9 @@ func (in *instance) elem(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env,
 			rt.Attr(s, n, a.Name, mask, always, func() string { return e.parts(a.Parts) })
 		}
 	}
+	for _, tp := range el.TProps {
+		in.typedProp(tp, n, s, e)
+	}
 	for _, c := range el.Classes {
 		c := c
 		mask, always := maskOf(c.Cond)
@@ -339,6 +342,9 @@ func (in *instance) elem(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env,
 	}
 	for _, b := range el.Binds {
 		in.twoWay(b, n, s, e)
+	}
+	if el.Proxy != nil {
+		in.proxy(el, n, s, e)
 	}
 	if el.Ref != nil {
 		if r, ok := in.rv.Elem().FieldByName(el.Ref.Name).Addr().Interface().(*oneui.ElementRef); ok {

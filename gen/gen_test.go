@@ -147,7 +147,7 @@ func TestDiagnostics(t *testing.T) {
 // TestGolden compares the generated files with the committed ones and checks that a second run is
 // byte-identical.
 func TestGolden(t *testing.T) {
-	for _, name := range []string{"counter", "custom"} {
+	for _, name := range []string{"counter", "custom", "proxy"} {
 		t.Run(name, func(t *testing.T) { golden(t, name) })
 	}
 }

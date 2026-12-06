@@ -53,6 +53,12 @@ go run .
 
 A field tagged `oneui:"state"` gets two generated methods: `SetX` replaces the value (and updates the bound nodes only when it changed, for types Go can compare; for slices, maps and structs holding them it always updates) and `NotifyXChanged` tells the component the value was changed in place. Generated files call the support package `rt`, which is versioned with the generator and is outside the compatibility promise: regenerate after upgrading. A generated file built against another runtime version stops at start-up with a message that says so.
 
+## Typed custom elements
+
+A custom element in a template (`<x-player>`) is unchecked until a Go struct describes it. Mark the struct with `//oneui:element x-player`, give it a field per property and a `oneui.Signal[T]` per event, and `oneui generate` checks the element's properties and their types (`OUI0081`, `OUI0083`), its events (`OUI0082`) and its slots (`OUI0084`, a warning). A property reaches the host as a `SetProperty` change that names its type, so a script sets `false` or `3` rather than the text; `ref` gives a `oneui.ProxyRef[PlayerProxy]` with the element's typed proxy, which a host supplies (`oneui.ElementProxyHost`) and raises events on. The package documentation of `oneui` has the declaration; `examples/proxy` is a runnable one.
+
+A template callback can call the generated setters: `OnPick="{func(v string) { SetName(v) }}"`.
+
 ## Testing a component
 
 `oneui/oneuitest` mounts a component in the reference document, with a manual clock:

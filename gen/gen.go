@@ -109,11 +109,15 @@ type Result struct {
 	// Diagnostics lists every problem, sorted by file, line, column and id.
 	// When there is any, Files is empty.
 	Diagnostics []Diagnostic
+	// Warnings lists the problems that do not stop generation (OUI0084, a slot
+	// a typed element does not declare), sorted like Diagnostics. Files is
+	// written when there are only warnings.
+	Warnings []Diagnostic
 	// Files maps the generated file names (relative to Input.Dir) to their contents.
 	Files map[string][]byte
 }
 
-// HasErrors reports whether there is any diagnostic.
+// HasErrors reports whether there is any diagnostic. Warnings do not count.
 func (r *Result) HasErrors() bool { return len(r.Diagnostics) > 0 }
 
 // Err returns nil when the run found no problem, and otherwise an error
@@ -145,7 +149,7 @@ func Generate(in Input) (*Result, error) {
 		}
 		return nil, err
 	}
-	return &Result{Diagnostics: fromCompiler(r.Diagnostics), Files: r.Files}, nil
+	return &Result{Diagnostics: fromCompiler(r.Diagnostics), Warnings: fromCompiler(r.Warnings), Files: r.Files}, nil
 }
 
 func toCompiler(in Input) compiler.Input {

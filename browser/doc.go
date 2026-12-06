@@ -1,5 +1,5 @@
 // Package browser runs oneui components in a web page. Built for GOOS=js
-// GOARCH=wasm it applies change sets ([changeset], protocol 3) to the real DOM,
+// GOARCH=wasm it applies change sets ([changeset], protocol 4) to the real DOM,
 // reports DOM events back to the component runtime and mounts components as
 // custom elements.
 //

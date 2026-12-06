@@ -37,6 +37,8 @@
 // Diagnostics go to standard error as file:line:col: OUIxxxx: message, one per
 // problem and all of them in one run; a Go syntax error in a source file is
 // reported as file:line:col: message. Nothing is written when there is any.
+// A warning (OUI0084) is printed as warning: file:line:col: OUI0084: message
+// and does not stop the run.
 //
 // Exit status: 0 on success, 1 when a diagnostic or an I/O error stopped the
 // run, 2 for a usage error (an unknown command, a bad flag, a -use that needs
@@ -148,6 +150,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	for _, d := range res.Diagnostics {
 		d.File = filepath.Join(*dir, d.File)
 		fmt.Fprintln(stderr, d.Error())
+	}
+	for _, d := range res.Warnings {
+		d.File = filepath.Join(*dir, d.File)
+		fmt.Fprintln(stderr, "warning: "+d.Error())
 	}
 	if res.HasErrors() {
 		return 1

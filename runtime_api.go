@@ -178,7 +178,9 @@ func (b *Base) SetInterval(d time.Duration, fn func()) (*Timer, error) {
 
 // Mount builds a top-level component into the root container and commits.
 // Its OnMounted runs after the commit. It returns an error for a nil or
-// already mounted component.
+// already mounted component, and the error of a typed custom element whose
+// proxy could not be had once the commit is applied (see [ErrNoProxyHost]);
+// the component stays mounted then.
 func (c *Context) Mount(comp Component) error { return c.mount(nil, comp, Root, Append) }
 
 // MountAt is [Context.Mount] into another parent, before a sibling ([Append] for the end).
@@ -199,6 +201,10 @@ func (c *Context) mount(owner, comp Component, parent, before NodeID) error {
 		ob := owner.base()
 		ob.children = append(ob.children, comp)
 	}
+	top := c.depth == 0
+	if top {
+		c.proxyErr = nil
+	}
 	c.beginBatch()
 	prev := c.updating
 	c.updating = true
@@ -214,6 +220,13 @@ func (c *Context) mount(owner, comp Component, parent, before NodeID) error {
 		})
 	}
 	c.endBatch()
+	if top {
+		// A typed element whose proxy could not be had is found after the commit that
+		// created it was applied; the component stays mounted.
+		err := c.proxyErr
+		c.proxyErr = nil
+		return err
+	}
 	return nil
 }
 

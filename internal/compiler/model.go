@@ -25,11 +25,12 @@ const (
 	KBool
 	KString
 	KSlice
-	KFunc   // func(...): a callback ("action"), with its parameter types in Type.Params
-	KRecord // a named struct declared in the package
-	KRef    // oneui.ElementRef, the reference to an element
-	KAny    // the event payload and other values the checker lets through
-	KVoid   // a call that returns nothing
+	KFunc     // func(...): a callback ("action"), with its parameter types in Type.Params
+	KRecord   // a named struct declared in the package
+	KRef      // oneui.ElementRef, the reference to an element
+	KProxyRef // oneui.ProxyRef[P], the reference to an element with a typed proxy; Type.Name is P
+	KAny      // the event payload and other values the checker lets through
+	KVoid     // a call that returns nothing
 )
 
 // Type is a Go type as the checker models it.
@@ -98,6 +99,8 @@ func (t *Type) String() string {
 		return t.Name
 	case KRef:
 		return "oneui.ElementRef"
+	case KProxyRef:
+		return "oneui.ProxyRef[" + t.Name + "]"
 	}
 	return "any"
 }
@@ -110,7 +113,7 @@ const (
 	RolePlain Role = iota // read-only member: re-read after every change
 	RoleState             // `oneui:"state"`: changing it updates the nodes bound to it
 	RoleParam             // `oneui:"param"`: state a parent sets
-	RoleRef               // an ElementRef bound by ref="{Name}"
+	RoleRef               // an ElementRef or ProxyRef bound by ref="{Name}"
 )
 
 // Field is a field of a component struct.
@@ -193,8 +196,11 @@ type Package struct {
 	Dups       map[string]bool // type names declared more than once
 	Nested     map[string]bool // type names declared inside functions
 	Shapes     map[string]shape
-	Named      map[string]*Type // named types whose underlying type is a predeclared one: type Variant string
-	Files      []string         // Go file names in order
+	Proxies    map[string]*Proxy   // typed element proxies by tag, declared with //oneui:element
+	ProxyErrs  []string            // problems found in proxy declarations
+	Enums      map[string][]string // string values of the typed constants of a named string type
+	Named      map[string]*Type    // named types whose underlying type is a predeclared one: type Variant string
+	Files      []string            // Go file names in order
 	methods    map[string]bool
 	ctors      map[string]bool    // NewX functions taking nothing and returning *X
 	imports    []importSpec       // the imports of the package's files
@@ -212,6 +218,7 @@ type importSpec struct{ alias, path string }
 func loadPackage(dir, importPath string, files map[string]string, deps ...*Package) (*Package, error) {
 	pkg := &Package{Dir: dir, ImportPath: importPath, Comps: map[string]*Component{}, Records: map[string]*Record{},
 		Consts: map[string]*Type{}, Dups: map[string]bool{}, Nested: map[string]bool{}, Shapes: map[string]shape{}, Named: map[string]*Type{},
+		Proxies: map[string]*Proxy{}, Enums: map[string][]string{},
 		methods: map[string]bool{}, ctors: map[string]bool{}, deps: deps, foreign: map[string]*Record{}}
 	names := make([]string, 0, len(files))
 	for n := range files {
@@ -227,7 +234,7 @@ func loadPackage(dir, importPath string, files map[string]string, deps ...*Packa
 	seen := map[string]int{}
 	var asts []*ast.File
 	for _, n := range names {
-		f, err := parser.ParseFile(fset, n, files[n], parser.SkipObjectResolution)
+		f, err := parser.ParseFile(fset, n, files[n], parser.SkipObjectResolution|parser.ParseComments)
 		if err != nil {
 			return nil, goSyntaxError(dir, n, err)
 		}
@@ -282,6 +289,7 @@ func loadPackage(dir, importPath string, files map[string]string, deps ...*Packa
 							for i, id := range s.Names {
 								pkg.Consts[id.Name] = constType(s, i)
 							}
+							pkg.noteEnum(s)
 						}
 					}
 				}
@@ -327,6 +335,7 @@ func loadPackage(dir, importPath string, files map[string]string, deps ...*Packa
 			pkg.Comps[c.Name] = c
 		}
 	}
+	pkg.loadProxies(asts)
 	for _, f := range asts {
 		for _, d := range f.Decls {
 			fd, ok := d.(*ast.FuncDecl)
@@ -491,7 +500,7 @@ func (p *Package) typeOf(e ast.Expr) *Type {
 					return &Type{Kind: KInvalid}
 				}
 				pt := p.typeOf(f.Type)
-				if pt.Kind == KInvalid || pt.Kind == KFunc || pt.Kind == KRef {
+				if pt.Kind == KInvalid || pt.Kind == KFunc || pt.Kind == KRef || pt.Kind == KProxyRef {
 					return &Type{Kind: KInvalid}
 				}
 				for range max(len(f.Names), 1) {
@@ -500,6 +509,12 @@ func (p *Package) typeOf(e ast.Expr) *Type {
 			}
 		}
 		return t
+	case *ast.IndexExpr:
+		if s, ok := e.X.(*ast.SelectorExpr); ok && s.Sel.Name == "ProxyRef" {
+			if name := typeTail(e.Index); name != "" {
+				return &Type{Kind: KProxyRef, Name: name}
+			}
+		}
 	case *ast.SelectorExpr:
 		if e.Sel.Name == "Ref" || e.Sel.Name == "ElementRef" {
 			return &Type{Kind: KRef}
@@ -613,7 +628,7 @@ func (p *Package) fillComponent(c *Component, st *ast.StructType) {
 			}
 		}
 		t := p.typeOf(fl.Type)
-		if t.Kind == KRef {
+		if t.Kind == KRef || t.Kind == KProxyRef {
 			role = RoleRef
 		}
 		for _, n := range fl.Names {

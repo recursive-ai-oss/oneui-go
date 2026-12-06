@@ -3,14 +3,28 @@ package changeset
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 )
 
-// Version is the protocol version this package produces and the highest it
-// accepts. Version 2 added [CreateElementNS] and [Focus]; version 3 added the
-// scroll kinds. Every earlier kind keeps its meaning and encoding, so a sink
-// that implements version 3 also accepts versions 1 and 2.
+// Version is the protocol version of a change set that needs no typed property
+// value: the version a producer stamps on every such set. Version 2 added
+// [CreateElementNS] and [Focus]; version 3 added the scroll kinds. Every
+// earlier kind keeps its meaning and encoding, so a sink that implements
+// version 3 also accepts versions 1 and 2. [MaxVersion] is the highest version
+// this package reads.
 const Version = 3
+
+// VersionTyped is the protocol version that adds typed property values: a
+// [SetProperty] may carry a [ValueKind] and a number (see [Change.ValueKind]).
+// A producer stamps a set with it only when the set has such a change; every
+// other set keeps [Version], so a sink that implements version 3 keeps working
+// until an application uses a typed script property.
+const VersionTyped = 4
+
+// MaxVersion is the highest protocol version this package encodes, decodes and
+// applies. A set of an older version is read as it always was.
+const MaxVersion = VersionTyped
 
 // Root is the id of the container the sink owns. Top-level components are
 // inserted into it.
@@ -66,7 +80,9 @@ const (
 	// RemoveStyle removes inline style property Name.
 	RemoveStyle
 	// SetProperty sets the DOM property Name ("value", "checked") to Value
-	// as text; "checked" uses "true" and "false".
+	// as text; "checked" uses "true" and "false". In a set of version 4 it
+	// may also carry a [ValueKind] and a Number, so a script host sets a
+	// boolean, a number or null instead of text.
 	SetProperty
 	// AddListener asks the sink to report events of DOM type Name on Node.
 	AddListener
@@ -118,7 +134,7 @@ func ParseKind(s string) (Kind, bool) {
 	return 0, false
 }
 
-// Valid reports whether k is a kind of protocol version 3.
+// Valid reports whether k is a kind of the current protocol.
 func (k Kind) Valid() bool { return k < kindCount }
 
 // MinVersion is the protocol version that introduced the kind.
@@ -178,6 +194,63 @@ const (
 	BehaviorSmooth
 )
 
+// ValueKind says what type a [SetProperty] value has, so a script host can set
+// `false`, `3` or `null` instead of text (protocol version 4).
+type ValueKind uint8
+
+// The value kinds. [ValueNone] is the zero value and the only one before
+// version 4.
+const (
+	// ValueNone: Value is text; the host decides how to read it. It is what
+	// producers before version 4 wrote, and what the form properties
+	// "value" and "checked" use.
+	ValueNone ValueKind = iota
+	// ValueNull: the property is set to null; Value is empty.
+	ValueNull
+	// ValueText: Value is a string the host sets as is.
+	ValueText
+	// ValueBoolean: Value is "true" or "false" and the host sets a boolean.
+	ValueBoolean
+	// ValueNumber: the host sets the number in [Change.Number]. Value is its
+	// text form, [FormatNumber].
+	ValueNumber
+
+	valueKindCount
+)
+
+var valueKindNames = [valueKindCount]string{"None", "Null", "Text", "Boolean", "Number"}
+
+// String returns the kind's name as used in the JSON encoding ("Number").
+func (k ValueKind) String() string {
+	if k < valueKindCount {
+		return valueKindNames[k]
+	}
+	return "ValueKind(" + strconv.Itoa(int(k)) + ")"
+}
+
+// Valid reports whether k is one of the five value kinds.
+func (k ValueKind) Valid() bool { return k < valueKindCount }
+
+// FormatNumber is the text form of a number in a [SetProperty] Value: the
+// shortest decimal that reads back as the same double, written as JavaScript's
+// Number-to-string does ("5", "0.5", "1e+21", "NaN", "Infinity").
+func FormatNumber(f float64) string {
+	switch {
+	case math.IsNaN(f):
+		return "NaN"
+	case math.IsInf(f, 1):
+		return "Infinity"
+	case math.IsInf(f, -1):
+		return "-Infinity"
+	case f == 0:
+		return "0"
+	}
+	if a := math.Abs(f); a >= 1e21 || a < 1e-6 {
+		return strconv.FormatFloat(f, 'g', -1, 64)
+	}
+	return strconv.FormatFloat(f, 'f', -1, 64)
+}
+
 // Change is one mutation. Which fields are meaningful depends on Kind (see the
 // constants). Fields a kind does not use are ignored by the encoders.
 type Change struct {
@@ -187,6 +260,12 @@ type Change struct {
 	Before NodeID
 	Name   string
 	Value  string
+	// ValueKind (version 4, [SetProperty] only) is the type of the value. A
+	// sink that does not read it sets Value as text, as before.
+	ValueKind ValueKind
+	// Number (version 4, [SetProperty] with [ValueNumber] only) is the value.
+	// It is zero for every other kind; a boolean is in Value.
+	Number float64
 }
 
 // Behavior returns Other as a typed scroll behavior, for the scroll kinds. The
@@ -196,7 +275,7 @@ func (c Change) Behavior() ScrollBehavior { return ScrollBehavior(c.Other) }
 
 // ChangeSet is the changes of one batch. A sink applies the set atomically.
 type ChangeSet struct {
-	Version  int    // protocol version of the set, 1 to [Version]
+	Version  int    // protocol version of the set, 1 to [MaxVersion]
 	Sequence uint64 // 1, 2, 3, ... per producer
 	Changes  []Change
 }

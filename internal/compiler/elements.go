@@ -84,7 +84,7 @@ func (k *checker) printable(x *Expr, te *template.Expr) {
 		return
 	}
 	switch x.Type.Kind {
-	case KFunc, KVoid, KRef:
+	case KFunc, KVoid, KRef, KProxyRef:
 		k.diagPos("OUI0032", exprStart(x), "a %s cannot be written as text", x.Type)
 	}
 }
@@ -162,8 +162,12 @@ func (k *checker) customElement(el *template.Element) Item {
 	}
 	e := &Elem{Tag: el.Tag, Pos: el.Pos, Scoped: k.scoped}
 	k.custom = true
+	if px := k.g.proxyFor(k.comp.Pkg, el.Tag); px != nil {
+		e.Proxy, k.proxy = px, px
+		k.checkSlots(el, px)
+	}
 	k.attributes(el, e, nil, false)
-	k.custom = false
+	k.custom, k.proxy = false, nil
 	e.Children = k.block(el.Children)
 	return e
 }
@@ -199,6 +203,8 @@ func (k *checker) attributes(el *template.Element, e *Elem, own map[string]bool,
 			k.ref(e, a)
 		case name == "style":
 			k.styleAttr(e, a)
+		case k.proxy != nil:
+			k.proxyAttr(e, a)
 		default:
 			if len(name) > 2 && strings.HasPrefix(name, "on") && eventPayload[name[2:]] != "" && !svg && !k.custom {
 				k.diagPos("OUI0014", a.Pos, "write on:%s=\"Handler\" instead of the HTML attribute %s", name[2:], name)
@@ -316,6 +322,16 @@ func (k *checker) directive(el *template.Element, e *Elem, a *template.Attr, typ
 }
 
 func (k *checker) listener(e *Elem, a *template.Attr, event string, eventPos template.Pos) {
+	if k.proxy != nil {
+		if ev := k.proxy.event(event); ev != nil {
+			k.proxyListener(e, a, ev, eventPos)
+			return
+		}
+		if _, dom := eventPayload[event]; !dom {
+			k.diagPos("OUI0082", eventPos, "%s declares no event %q; declare `%s oneui.Signal[...]` on %s (its events: %s), or listen for a standard DOM event", k.proxy.Name, event, exportName(event), k.proxy.Name, k.proxy.eventList())
+			return
+		}
+	}
 	payload, ok := eventPayload[event]
 	if !ok && k.custom && event != "" {
 		// Custom elements raise events of any name; the payload is the plain DOM event.
@@ -465,11 +481,11 @@ func (k *checker) ref(e *Elem, a *template.Attr) {
 	}
 	f := k.comp.field(id.Name)
 	if f == nil {
-		k.diag("OUI0031", k.offOf(c, id.Pos()), "%s is not a field of %s; declare `%s oneui.ElementRef`", id.Name, k.comp.Name, id.Name)
+		k.diag("OUI0031", k.offOf(c, id.Pos()), "%s is not a field of %s; declare `%s %s`", id.Name, k.comp.Name, id.Name, refTypeFor(e))
 		return
 	}
-	if f.Type.Kind != KRef {
-		k.diag("OUI0032", k.offOf(c, id.Pos()), "%s is a %s, not an ElementRef", id.Name, f.Type)
+	if !refMatches(e, f.Type) {
+		k.diag("OUI0032", k.offOf(c, id.Pos()), "%s is a %s; <%s> needs a %s", id.Name, f.Type, e.Tag, refTypeFor(e))
 		return
 	}
 	e.Ref = f
@@ -499,8 +515,8 @@ func (k *checker) rowRef(e *Elem, a *template.Attr, te *template.Expr, n ast.Exp
 	if bad(x.Type) {
 		return
 	}
-	if x.Type.Kind != KRef {
-		k.diagPos("OUI0032", a.Pos, "%s is a %s, not an ElementRef", strings.TrimSpace(te.Src), x.Type)
+	if !refMatches(e, x.Type) {
+		k.diagPos("OUI0032", a.Pos, "%s is a %s; <%s> needs a %s", strings.TrimSpace(te.Src), x.Type, e.Tag, refTypeFor(e))
 		return
 	}
 	if rt.Kind != KRecord || !rt.Ptr {

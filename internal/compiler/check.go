@@ -40,6 +40,8 @@ type checker struct {
 	scoped bool
 	// custom is true while the attributes of a custom element are checked.
 	custom bool
+	// proxy is the typed description of the custom element whose attributes are checked.
+	proxy *Proxy
 }
 
 func (k *checker) diag(id string, off int, format string, args ...any) {
@@ -63,6 +65,8 @@ type exprCtx struct {
 	rows  map[string]bool
 	imps  map[string]bool
 	event bool // `e` is in scope
+	// evType is the type of `e` when the event has an argument of a known type; nil leaves it open.
+	evType *Type
 	// writes collects assignments to state, for statements
 	writes map[ast.Stmt]*Write
 }
@@ -202,6 +206,9 @@ func (k *checker) ident(c *exprCtx, id *ast.Ident) *Type {
 	}
 	if c.event && name == "e" {
 		c.uses[id] = UseEvent
+		if c.evType != nil {
+			return c.evType
+		}
 		return &Type{Kind: KAny}
 	}
 	if f := k.comp.field(name); f != nil {
@@ -344,6 +351,11 @@ func (k *checker) call(c *exprCtx, e *ast.CallExpr) *Type {
 				c.other = true
 				return k.callMethod(c, e, f.Name, m)
 			}
+			if m := k.generatedMethod(f.Name); m != nil {
+				c.uses[f] = UseMethod
+				c.other = true
+				return k.callMethod(c, e, f.Name, m)
+			}
 		}
 		return k.errAt(c, f, "OUI0031", "%s is not a function a binding can call", f.Name)
 	case *ast.SelectorExpr:
@@ -385,6 +397,31 @@ func (k *checker) call(c *exprCtx, e *ast.CallExpr) *Type {
 	return k.errAt(c, e, "OUI0030", "this call is not supported in a binding")
 }
 
+// generatedMethod models the methods the generator writes for the component's state: SetX(v) for
+// a state or param field X, and NotifyXChanged() for the same, so a template callback can call them
+// as it calls a method written by hand. A hand-written method of the same name has been looked up
+// first (and the generator refuses it for a setter: OUI0005).
+func (k *checker) generatedMethod(name string) *Method {
+	var field string
+	notify := false
+	switch {
+	case strings.HasPrefix(name, "Set") && len(name) > len("Set"):
+		field = name[len("Set"):]
+	case strings.HasPrefix(name, "Notify") && strings.HasSuffix(name, "Changed") && len(name) > len("NotifyChanged"):
+		field, notify = name[len("Notify"):len(name)-len("Changed")], true
+	default:
+		return nil
+	}
+	f := k.comp.field(field)
+	if f == nil || (f.Role != RoleState && f.Role != RoleParam) || !f.Exported || bad(f.Type) {
+		return nil
+	}
+	if notify {
+		return &Method{Name: name}
+	}
+	return &Method{Name: name, Params: []*MethodParam{{Name: "v", Type: f.Type}}}
+}
+
 var stdPackages = map[string]bool{"strings": true, "strconv": true, "fmt": true, "math": true}
 
 // assignable reports whether a value of type src can be used where dst is expected.
@@ -422,9 +459,13 @@ func assignable(dst, src *Type) bool {
 const stmtPrefix = "package p\nfunc _() {\n"
 
 // parseStmts parses {statements} for a handler.
-func (k *checker) parseStmts(te *template.Expr) *Stmts {
+func (k *checker) parseStmts(te *template.Expr) *Stmts { return k.parseStmtsFor(te, true, nil) }
+
+// parseStmtsFor parses {statements}; event says whether `e` names the event, and evType gives it a
+// type (a typed proxy event's argument).
+func (k *checker) parseStmtsFor(te *template.Expr, event bool, evType *Type) *Stmts {
 	c := &exprCtx{fset: token.NewFileSet(), base: te.Start.Offset - len(stmtPrefix), uses: map[*ast.Ident]Use{}, rows: map[string]bool{},
-		imps: map[string]bool{}, event: true, writes: map[ast.Stmt]*Write{}}
+		imps: map[string]bool{}, event: event, evType: evType, writes: map[ast.Stmt]*Write{}}
 	f, err := parser.ParseFile(c.fset, "", stmtPrefix+te.Src+"\n}", parser.SkipObjectResolution)
 	if err != nil {
 		k.syntaxError(te, err, len(stmtPrefix))

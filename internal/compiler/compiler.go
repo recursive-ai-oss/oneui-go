@@ -64,8 +64,25 @@ type Result struct {
 	// Diagnostics lists every problem, sorted by file, line, column and id. When there is
 	// any, Files is empty.
 	Diagnostics []Diagnostic
+	// Warnings are the diagnostics that do not stop generation (OUI0084), sorted like Diagnostics.
+	Warnings []Diagnostic
 	// Files maps the generated file names (relative to Input.Dir) to their contents.
 	Files map[string][]byte
+}
+
+// isWarning says whether the diagnostic id is a warning: the generated code is still written.
+func isWarning(id string) bool { return id == "OUI0084" }
+
+// splitWarnings separates warnings from errors, keeping the order.
+func splitWarnings(ds []Diagnostic) (errs, warns []Diagnostic) {
+	for _, d := range ds {
+		if isWarning(d.ID) {
+			warns = append(warns, d)
+		} else {
+			errs = append(errs, d)
+		}
+	}
+	return errs, warns
 }
 
 // HasErrors reports whether there is any diagnostic.
@@ -137,7 +154,7 @@ func Generate(in Input) (*Result, error) {
 		return nil, err
 	}
 	res := &Result{Files: map[string][]byte{}}
-	res.Diagnostics = g.diags
+	res.Diagnostics, res.Warnings = splitWarnings(g.diags)
 	if !res.HasErrors() {
 		if err := g.emit(res, main); err != nil {
 			return res, err
@@ -152,6 +169,8 @@ func Generate(in Input) (*Result, error) {
 type Analysis struct {
 	// Diagnostics lists every problem, sorted like [Result.Diagnostics].
 	Diagnostics []Diagnostic
+	// Warnings are the diagnostics that do not reject the template.
+	Warnings []Diagnostic
 	// Components are the package's components that have a template, by name order.
 	Components []*Component
 }
@@ -163,7 +182,8 @@ func Analyze(in Input) (*Analysis, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &Analysis{Diagnostics: g.diags}
+	a := &Analysis{}
+	a.Diagnostics, a.Warnings = splitWarnings(g.diags)
 	for _, c := range main {
 		if g.tpl[c].tree != nil {
 			a.Components = append(a.Components, c)
@@ -203,6 +223,9 @@ func analyze(in Input) (*generator, []*Component, error) {
 	g.main, err = loadPackage(in.Dir, in.ImportPath, byDir[in.Dir], g.libs...)
 	if err != nil {
 		return nil, nil, err
+	}
+	for _, msg := range g.main.ProxyErrs {
+		g.add(Diagnostic{ID: "OUI0080", File: "source", Msg: msg})
 	}
 	main := g.loadTemplates(g.main, true)
 	for _, c := range main {

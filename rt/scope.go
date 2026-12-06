@@ -252,6 +252,13 @@ func (s *Scope) first() (oneui.NodeID, bool) {
 	return 0, false
 }
 
+// OnDispose registers fn to run when the scope is disposed, with its other cleanups, last registered
+// first. Template reload uses it for the subscriptions it makes by reflection.
+func (s *Scope) OnDispose(fn func()) { s.cleanups = append(s.cleanups, fn) }
+
+// Disposed reports whether the scope has been disposed.
+func (s *Scope) Disposed() bool { return s.dead }
+
 // Dispose unmounts the child components of the scope, runs its cleanups and
 // removes its top-level nodes. It is safe to call more than once.
 func (s *Scope) Dispose() { s.DisposeKeeping(nil) }

@@ -109,3 +109,31 @@ func NewScrollTo(node NodeID, left, top string, b ScrollBehavior) Change {
 func NewScrollBy(node NodeID, dx, dy string, b ScrollBehavior) Change {
 	return Change{Kind: ScrollBy, Node: node, Name: dx, Value: dy, Other: NodeID(b)}
 }
+
+// NewSetPropertyNull returns a [SetProperty] change that sets the property to
+// null (version 4; put it in a set of [VersionTyped]).
+func NewSetPropertyNull(node NodeID, name string) Change {
+	return Change{Kind: SetProperty, Node: node, Name: name, ValueKind: ValueNull}
+}
+
+// NewSetPropertyText returns a [SetProperty] change that sets the property to a
+// string (version 4).
+func NewSetPropertyText(node NodeID, name, value string) Change {
+	return Change{Kind: SetProperty, Node: node, Name: name, Value: value, ValueKind: ValueText}
+}
+
+// NewSetPropertyBool returns a [SetProperty] change that sets the property to a
+// boolean (version 4).
+func NewSetPropertyBool(node NodeID, name string, value bool) Change {
+	v := "false"
+	if value {
+		v = "true"
+	}
+	return Change{Kind: SetProperty, Node: node, Name: name, Value: v, ValueKind: ValueBoolean}
+}
+
+// NewSetPropertyNumber returns a [SetProperty] change that sets the property to
+// a number (version 4); Value is its text form, [FormatNumber].
+func NewSetPropertyNumber(node NodeID, name string, value float64) Change {
+	return Change{Kind: SetProperty, Node: node, Name: name, Value: FormatNumber(value), ValueKind: ValueNumber, Number: value}
+}

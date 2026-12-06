@@ -115,6 +115,8 @@ type Listener struct {
 // CreateElementNS, CreateText, Insert, Move, Remove, SetAttribute,
 // RemoveAttribute, SetText, SetClass, SetStyle, RemoveStyle, SetProperty,
 // AddStyleSheet, Focus, ScrollIntoView, ScrollTo, ScrollBy and AddListener.
+// The properties of a typed custom element are SetPropertyText,
+// SetPropertyBool, SetPropertyNumber and SetPropertyNull.
 //
 // Running the application: Mount, MountAt, Unmount, Batch, Commit,
 // AfterCommit, SetTimeout, SetInterval, SetScheduler, SetQueries, Err and
@@ -150,6 +152,9 @@ type Context struct {
 	sources   map[NodeID]SourceLocation
 	noQueries bool
 	sheets    map[string]struct{}
+	proxies   ElementProxyHost
+	typed     bool  // a typed property value is pending, so the next set is version 4
+	proxyErr  error // the first proxy failure of the commit that is running
 }
 
 type inboxEvent struct {
@@ -172,6 +177,11 @@ func New(sink changeset.Sink, opts ...Option) *Context {
 	if c.queries == nil {
 		if q, ok := sink.(changeset.Queries); ok {
 			c.queries = q
+		}
+	}
+	if c.proxies == nil {
+		if h, ok := sink.(ElementProxyHost); ok {
+			c.proxies = h
 		}
 	}
 	if d, ok := sink.(interface{ SetDispatcher(changeset.Dispatcher) }); ok {
@@ -218,6 +228,9 @@ func (c *Context) hasQueries() bool { return c.queries != nil && !c.noQueries }
 // ---- recording ---------------------------------------------------------------
 
 func (c *Context) record(ch changeset.Change) {
+	if ch.Kind == changeset.SetProperty && ch.ValueKind != changeset.ValueNone {
+		c.typed = true
+	}
 	if n := len(c.pending); n == cap(c.pending) {
 		// Double from a useful size: a long mount (a thousand rows) otherwise
 		// regrows the buffer in small steps and copies it each time.
@@ -326,6 +339,30 @@ func (c *Context) RemoveStyle(n NodeID, property string) {
 // "checked" takes "true" or "false".
 func (c *Context) SetProperty(n NodeID, name, value string) {
 	c.record(changeset.Change{Kind: changeset.SetProperty, Node: n, Name: name, Value: value})
+}
+
+// SetPropertyNull sets a property of a custom element to null. The change set
+// that carries it has protocol version 4 ([changeset.VersionTyped]).
+func (c *Context) SetPropertyNull(n NodeID, name string) {
+	c.record(changeset.NewSetPropertyNull(n, name))
+}
+
+// SetPropertyText sets a property of a custom element to a string, which a
+// script host sets as a string (version 4).
+func (c *Context) SetPropertyText(n NodeID, name, value string) {
+	c.record(changeset.NewSetPropertyText(n, name, value))
+}
+
+// SetPropertyBool sets a property of a custom element to a boolean (version 4).
+func (c *Context) SetPropertyBool(n NodeID, name string, value bool) {
+	c.record(changeset.NewSetPropertyBool(n, name, value))
+}
+
+// SetPropertyNumber sets a property of a custom element to a number (version
+// 4); every Go number type converts to a float64 here, as every JavaScript
+// number is one.
+func (c *Context) SetPropertyNumber(n NodeID, name string, value float64) {
+	c.record(changeset.NewSetPropertyNumber(n, name, value))
 }
 
 // AddStyleSheet adds a style sheet to the document once per key (a second call
@@ -627,7 +664,13 @@ func (c *Context) send() {
 	// slice after Apply, and changes recorded during Apply go to the other one.
 	c.buf, c.pending = c.pending, c.buf[:0]
 	c.applying = true
-	err := c.sink.Apply(changeset.ChangeSet{Version: changeset.Version, Sequence: c.seq, Changes: c.buf})
+	// A set is stamped with the lowest version that can express it, so a sink
+	// that speaks version 3 keeps working until a typed property value is used.
+	version := changeset.Version
+	if c.typed {
+		version, c.typed = changeset.VersionTyped, false
+	}
+	err := c.sink.Apply(changeset.ChangeSet{Version: version, Sequence: c.seq, Changes: c.buf})
 	c.applying = false
 	c.report(err)
 }

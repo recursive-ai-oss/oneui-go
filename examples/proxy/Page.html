@@ -1,0 +1,6 @@
+<x-player id="player" ref="{Player}" src="{Source}" volume="{Volume}" muted="{Muted}" mode="{Theme}" active-tab="queue"
+    on:time-changed="OnTime" on:ended="OnEnded">
+  <b slot="header">{Source}</b>
+</x-player>
+<p>{Time} / {Plays}</p>
+<button on:click="{SetMuted(!Muted)}">mute</button>

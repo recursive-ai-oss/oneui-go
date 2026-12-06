@@ -118,7 +118,7 @@ func TestApplyProtocolViolations(t *testing.T) {
 	for name, tc := range map[string]struct {
 		v   int
 		seq uint64
-	}{"version 0": {0, 2}, "version 4": {4, 2}, "sequence repeats": {3, 1}, "sequence skips": {3, 3}} {
+	}{"version 0": {0, 2}, "version 5": {5, 2}, "sequence repeats": {3, 1}, "sequence skips": {3, 3}} {
 		if err := d.Apply(changeset.ChangeSet{Version: tc.v, Sequence: tc.seq, Changes: []changeset.Change{{Kind: changeset.Focus, Node: 2}}}); !errors.Is(err, changeset.ErrChangeSet) {
 			t.Errorf("%s: err = %v", name, err)
 		}

@@ -226,6 +226,9 @@ func (e *emitter) helem(el *Elem) {
 			attrs = append(attrs, e.hdynAttr(a))
 		}
 	}
+	for _, tp := range el.TProps {
+		attrs = append(attrs, e.htyped(tp))
+	}
 	if el.Scoped {
 		name := "data-oui-" + e.c.scope
 		if _, dup := static[name]; !dup {
