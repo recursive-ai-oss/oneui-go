@@ -24,6 +24,7 @@ func init() {
 			"Card": func() oneui.Component { return &Card{} },
 			"Page": func() oneui.Component { return &Page{} },
 		},
+		Methods: map[string]any{},
 	})
 }
 
