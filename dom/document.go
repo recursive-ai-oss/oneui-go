@@ -343,6 +343,9 @@ func (d *Document) write(cs changeset.ChangeSet, i int, n *Node, c changeset.Cha
 		if c.ValueKind != changeset.ValueNone && (cs.Version < changeset.VersionTyped || !c.ValueKind.Valid()) {
 			return d.fail(cs, i, "value kind %s needs version %d", c.ValueKind, changeset.VersionTyped)
 		}
+		if err := c.CheckValue(); err != nil {
+			return d.fail(cs, i, "%v", err)
+		}
 		n.props.set(c.Name, c.Value)
 	case changeset.AddListener:
 		n.addListener(c.Name)

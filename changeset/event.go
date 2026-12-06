@@ -49,7 +49,9 @@ type Event struct {
 func (e *Event) Bubbles() bool { return !BubblesNot(e.Type) }
 
 // BubblesNot reports whether DOM event type typ is one that does not bubble
-// (focus, blur, invalid and scroll).
+// (focus, blur, invalid and scroll). It takes the type only, so it answers for
+// an element: a scroll of the document, which does bubble to the window, cannot
+// be told apart.
 func BubblesNot(typ string) bool {
 	return typ == "focus" || typ == "blur" || typ == "invalid" || typ == "scroll"
 }

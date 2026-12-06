@@ -40,37 +40,41 @@ var (
 	ErrProxyType = fmt.Errorf("%w: the element proxy has another type than the template names", ErrInvalidOperation)
 )
 
-// ReportMount reports err as a failure of the commit that is running and makes
-// the [Context.Mount] that started it return err once the commit is done. The
-// component stays mounted, as for any error found after its nodes were applied.
-// A nil error is ignored. For generated code, which uses it when an element's
-// proxy cannot be had.
-func (c *Context) ReportMount(err error) {
+// MountError is what [Context.Mount] and [Context.MountAt] return when the
+// component was mounted but a typed custom element in it could not get its
+// proxy. Unlike most errors, the call took effect: the component is mounted,
+// its nodes are in the document and its other bindings work, so a caller that
+// retries gets [ErrInvalidOperation] ("already mounted"), and one that drops
+// the component leaks it until [Context.Unmount]. Test with errors.As; errors.Is
+// reaches the cause, for example [ErrNoProxyHost] or [ErrProxyType].
+type MountError struct {
+	Node NodeID // the custom element that failed
+	Tag  string // its tag name
+	Err  error  // the cause
+}
+
+// Error implements error.
+func (e *MountError) Error() string {
+	return fmt.Sprintf("oneui: <%s> (node %d): %v; the component is mounted", e.Tag, e.Node, e.Err)
+}
+
+// Unwrap returns the cause.
+func (e *MountError) Unwrap() error { return e.Err }
+
+// ReportMount reports err as the failure of element node, whose tag is tag, in
+// the commit that is running, and makes the [Context.Mount] that started it
+// return a [*MountError] once the commit is done; the first report wins. A nil
+// error is ignored. It is plumbing for generated code and the reload
+// interpreter, outside the compatibility promise as package rt is.
+func (c *Context) ReportMount(node NodeID, tag string, err error) {
 	if err == nil {
 		return
 	}
+	me := &MountError{Node: node, Tag: tag, Err: err}
 	if c.proxyErr == nil {
-		c.proxyErr = err
+		c.proxyErr = me
 	}
-	c.report(err)
-}
-
-// Proxy asks the host for the proxy of node and returns it as *T. It fails with
-// [ErrNoProxyHost], the host's own error, or [ErrProxyType]. For generated
-// code; hand-written code reads [ProxyRef.Proxy].
-func Proxy[T any](c *Context, node NodeID, tag string) (*T, error) {
-	if c.proxies == nil {
-		return nil, ErrNoProxyHost
-	}
-	v, err := c.proxies.ElementProxy(node, tag)
-	if err != nil {
-		return nil, err
-	}
-	p, ok := v.(*T)
-	if !ok || p == nil {
-		return nil, fmt.Errorf("%w: <%s> gave %T", ErrProxyType, tag, v)
-	}
-	return p, nil
+	c.report(me)
 }
 
 // ProxyRef is the reference to an element that has a typed proxy
@@ -78,18 +82,31 @@ func Proxy[T any](c *Context, node NodeID, tag string) (*T, error) {
 // the element's [ElementRef] from the moment the element exists, and its proxy
 // once the commit that created the element has been applied.
 //
-// The zero value is unbound. A ProxyRef must not be copied once it is bound.
+// The zero value is unbound. A ProxyRef must not be copied once it is bound;
+// go vet reports a copy.
 type ProxyRef[T any] struct {
+	_  noCopy
 	el ElementRef
 	p  *T
 }
 
-// Bind points the reference at element n of ctx. For generated code, which
-// calls it when it builds the element.
+// noCopy makes go vet's copylocks check report a copied ProxyRef.
+type noCopy struct{}
+
+// Lock is a no-op that marks noCopy for go vet.
+func (*noCopy) Lock() {}
+
+// Unlock is a no-op that marks noCopy for go vet.
+func (*noCopy) Unlock() {}
+
+// Bind points the reference at element n of ctx. Plumbing for generated code,
+// which calls it when it builds the element; outside the compatibility
+// promise, as package rt is.
 func (r *ProxyRef[T]) Bind(ctx *Context, n NodeID) { r.el.Bind(ctx, n) }
 
-// SetProxy stores the element's proxy. For generated code, which calls it once
-// the host has given the proxy.
+// SetProxy stores the element's proxy. Plumbing for generated code, which calls
+// it once the host has given the proxy; outside the compatibility promise, as
+// package rt is.
 func (r *ProxyRef[T]) SetProxy(p *T) { r.p = p }
 
 // Element returns the plain reference to the element: focus, geometry and
@@ -113,30 +130,32 @@ func (r *ProxyRef[T]) Proxy() (*T, error) {
 // Signal is an event of a typed element proxy: the proxy struct declares a
 // field of this type for each event the element raises, and a template's `on:`
 // attribute subscribes to it. The host raises it with [Signal.Raise]; use
-// Signal[struct{}] for an event without an argument.
+// Signal[struct{}] and Raise(struct{}{}) for an event without an argument.
 //
 // The zero value is ready to use. A Signal belongs to the goroutine of the
 // context that subscribes to it; it is not safe for concurrent use.
 type Signal[T any] struct {
-	subs []signalSub[T]
-	next uint64
+	subs []*signalSub[T]
 }
 
 type signalSub[T any] struct {
-	id uint64
-	fn func(T)
+	fn   func(T)
+	dead bool
 }
 
 // Subscribe calls fn on every Raise until the returned function is called.
 // Handlers run in the order they subscribed. The function returned is safe to
 // call more than once and from inside a handler.
 func (s *Signal[T]) Subscribe(fn func(T)) (unsubscribe func()) {
-	s.next++
-	id := s.next
-	s.subs = append(s.subs, signalSub[T]{id, fn})
+	sub := &signalSub[T]{fn: fn}
+	s.subs = append(s.subs, sub)
 	return func() {
+		if sub.dead {
+			return
+		}
+		sub.dead = true
 		for i, x := range s.subs {
-			if x.id == id {
+			if x == sub {
 				s.subs = append(s.subs[:i:i], s.subs[i+1:]...)
 				return
 			}
@@ -144,21 +163,15 @@ func (s *Signal[T]) Subscribe(fn func(T)) (unsubscribe func()) {
 	}
 }
 
-// Raise calls the handlers with v. A handler that subscribes or unsubscribes
-// takes effect from the next Raise.
+// Raise calls the handlers with v, in subscription order. A handler that was
+// unsubscribed before its turn in this Raise is skipped, so a handler that
+// disposes the scope of a later one never sees it run; a handler subscribed
+// during the Raise first runs on the next one.
 func (s *Signal[T]) Raise(v T) {
 	subs := s.subs
 	for _, x := range subs {
-		x.fn(v)
+		if !x.dead {
+			x.fn(v)
+		}
 	}
 }
-
-// Fire raises the event with the zero value of T, for events without an
-// argument.
-func (s *Signal[T]) Fire() {
-	var zero T
-	s.Raise(zero)
-}
-
-// Len returns the number of handlers subscribed.
-func (s *Signal[T]) Len() int { return len(s.subs) }

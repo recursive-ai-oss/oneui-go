@@ -80,7 +80,7 @@ func Template(c oneui.Component, text string) (Result, error) {
 	}
 	out := Result{Status: Status(r.Status)}
 	for _, d := range r.Diagnostics {
-		out.Diagnostics = append(out.Diagnostics, gen.Diagnostic(d))
+		out.Diagnostics = append(out.Diagnostics, gen.Diagnostic{ID: d.ID, File: d.File, Line: d.Line, Col: d.Col, Msg: d.Msg})
 	}
 	for _, c := range r.Causes {
 		out.Causes = append(out.Causes, Cause(c))

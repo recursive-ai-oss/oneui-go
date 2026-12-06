@@ -132,3 +132,91 @@ func TestTypedRejects(t *testing.T) {
 		t.Errorf("value kind 9: %v", err)
 	}
 }
+
+// Both encoders leave the typed members out of a set below version 4, so one
+// set means one thing in both encodings, and Check and MarshalJSON say so.
+func TestTypedInOldSetEncodersAgree(t *testing.T) {
+	cs := ChangeSet{Version: 3, Sequence: 1, Changes: []Change{NewSetPropertyNumber(2, "n", 3)}}
+	if got := string(cs.AppendJSON(nil)); strings.Contains(got, "valueKind") || strings.Contains(got, "number") {
+		t.Errorf("version 3 JSON carries typed members: %s", got)
+	}
+	if _, err := DecodeJSON(cs.AppendJSON(nil), Limits{}); err != nil {
+		t.Errorf("the JSON of a version 3 set must decode: %v", err)
+	}
+	b, err := DecodeBinary(cs.AppendBinary(nil), Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, _ := DecodeJSON(cs.AppendJSON(nil), Limits{})
+	if b.Changes[0] != j.Changes[0] {
+		t.Errorf("binary %+v, JSON %+v", b.Changes[0], j.Changes[0])
+	}
+	if err := cs.Check(); !errors.Is(err, ErrChangeSet) {
+		t.Errorf("Check = %v, want ErrChangeSet", err)
+	}
+	if _, err := cs.MarshalJSON(); !errors.Is(err, ErrChangeSet) {
+		t.Errorf("MarshalJSON = %v, want ErrChangeSet", err)
+	}
+	cs.Version = cs.MinVersion()
+	if cs.Version != VersionTyped || cs.Check() != nil {
+		t.Errorf("MinVersion %d, Check %v", cs.Version, cs.Check())
+	}
+	if (ChangeSet{}).MinVersion() != 1 || NewFocus(2).MinVersion() != 2 || NewScrollBy(2, "", "", 0).MinVersion() != 3 {
+		t.Error("MinVersion of plain kinds")
+	}
+}
+
+// Value is derived from Number and Number from Value, and what disagrees is an error.
+func TestDecodersRejectInconsistentTypedValues(t *testing.T) {
+	const pre = `{"version":4,"sequence":1,"changes":[{"kind":"SetProperty","node":2,"name":"a",`
+	bad := []string{
+		`"value":"x","valueKind":"Boolean"}]}`,
+		`"value":"true","valueKind":"Boolean","number":0}]}`,
+		`"value":"false","valueKind":"Boolean","number":1}]}`,
+		`"value":"x","valueKind":"Null"}]}`,
+		`"value":"7","valueKind":"Number"}]}`,
+	}
+	for _, in := range bad {
+		if _, err := DecodeJSON([]byte(pre+in), Limits{}); !errors.Is(err, ErrMalformed) {
+			t.Errorf("%s: %v", in, err)
+		}
+	}
+	got, err := DecodeJSON([]byte(pre+`"value":"banana","valueKind":"Number","number":7}]}`), Limits{})
+	if err != nil || got.Changes[0].Value != "7" || got.Changes[0].Number != 7 {
+		t.Errorf("number: %+v %v", got, err)
+	}
+	// The same through the binary form: a boolean whose text is not true or false.
+	b := ChangeSet{Version: 4, Sequence: 1, Changes: []Change{{Kind: SetProperty, Node: 2, Name: "a", Value: "banana", ValueKind: ValueBool}}}.AppendBinary(nil)
+	if _, err := DecodeBinary(b, Limits{}); !errors.Is(err, ErrMalformed) {
+		t.Errorf("binary boolean banana: %v", err)
+	}
+	if err := (Change{Kind: SetProperty, ValueKind: ValueNumber, Number: 7, Value: "banana"}).CheckValue(); err == nil {
+		t.Error("CheckValue accepted Number 7 with Value banana")
+	}
+	if err := NewSetPropertyNumber(2, "n", math.NaN()).CheckValue(); err != nil {
+		t.Error(err)
+	}
+}
+
+// The public protocol description: Null carries the text "null" and a Boolean
+// Number 1 or 0.
+func TestProtocolFourWireShape(t *testing.T) {
+	for c, want := range map[Change]string{
+		NewSetPropertyNull(4, "p"):        `{"kind":"SetProperty","node":4,"name":"p","value":"null","valueKind":"Null"}`,
+		NewSetPropertyBool(4, "p", true):  `{"kind":"SetProperty","node":4,"name":"p","value":"true","valueKind":"Boolean","number":1}`,
+		NewSetPropertyBool(4, "p", false): `{"kind":"SetProperty","node":4,"name":"p","value":"false","valueKind":"Boolean","number":0}`,
+	} {
+		if got := string(c.AppendJSON(nil)); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+		back, err := DecodeJSON([]byte(`{"version":4,"sequence":1,"changes":[`+want+`]}`), Limits{})
+		if err != nil || back.Changes[0] != c {
+			t.Errorf("%s: %+v %v", want, back, err)
+		}
+	}
+	// A null written with an empty value reads as "null".
+	got, err := DecodeJSON([]byte(`{"version":4,"sequence":1,"changes":[{"kind":"SetProperty","node":2,"name":"p","valueKind":"Null"}]}`), Limits{})
+	if err != nil || got.Changes[0].Value != "null" {
+		t.Errorf("%+v %v", got, err)
+	}
+}

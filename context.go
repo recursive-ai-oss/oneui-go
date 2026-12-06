@@ -35,6 +35,11 @@ var (
 	// sink applies a set, a timer with no scheduler, a reference that is
 	// not bound.
 	ErrInvalidOperation = errors.New("oneui: invalid operation")
+	// ErrInvalidArgument is wrapped by every error for a value the caller
+	// passed that the call cannot accept: a tag that is not a valid custom
+	// element name, a nil factory, a tag already defined or not defined (see
+	// [Registry]).
+	ErrInvalidArgument = errors.New("oneui: invalid argument")
 	// ErrNoQueries is returned by a layout or focus query when neither the
 	// sink nor the context supplies [changeset.Queries]. It wraps
 	// [ErrInvalidOperation].
@@ -116,7 +121,8 @@ type Listener struct {
 // RemoveAttribute, SetText, SetClass, SetStyle, RemoveStyle, SetProperty,
 // AddStyleSheet, Focus, ScrollIntoView, ScrollTo, ScrollBy and AddListener.
 // The properties of a typed custom element are SetPropertyText,
-// SetPropertyBool, SetPropertyNumber and SetPropertyNull.
+// SetPropertyBool, SetPropertyNumber and SetPropertyNull; SetProperty is for
+// the text of "value" and "checked".
 //
 // Running the application: Mount, MountAt, Unmount, Batch, Commit,
 // AfterCommit, SetTimeout, SetInterval, SetScheduler, SetQueries, Err and
@@ -335,8 +341,12 @@ func (c *Context) RemoveStyle(n NodeID, property string) {
 	c.record(changeset.Change{Kind: changeset.RemoveStyle, Node: n, Name: property})
 }
 
-// SetProperty sets a DOM property ("value", "checked") from its text form;
-// "checked" takes "true" or "false".
+// SetProperty sets a DOM property from its text form: the form properties
+// "value" and "checked" ("checked" takes "true" or "false"), which a sink treats
+// by name. A property of a custom element that has a type uses the typed
+// setters instead ([Context.SetPropertyText], [Context.SetPropertyBool],
+// [Context.SetPropertyNumber], [Context.SetPropertyNull]), which tell a script
+// host to set a string, a boolean, a number or null.
 func (c *Context) SetProperty(n NodeID, name, value string) {
 	c.record(changeset.Change{Kind: changeset.SetProperty, Node: n, Name: name, Value: value})
 }
@@ -348,7 +358,9 @@ func (c *Context) SetPropertyNull(n NodeID, name string) {
 }
 
 // SetPropertyText sets a property of a custom element to a string, which a
-// script host sets as a string (version 4).
+// script host sets as a string (version 4). For a native sink it is the same as
+// [Context.SetProperty]; for a script host, a string rather than an
+// untyped text.
 func (c *Context) SetPropertyText(n NodeID, name, value string) {
 	c.record(changeset.NewSetPropertyText(n, name, value))
 }
@@ -359,8 +371,8 @@ func (c *Context) SetPropertyBool(n NodeID, name string, value bool) {
 }
 
 // SetPropertyNumber sets a property of a custom element to a number (version
-// 4); every Go number type converts to a float64 here, as every JavaScript
-// number is one.
+// 4). The caller converts to float64; every JavaScript number is a double, so
+// integers above 2^53 lose precision.
 func (c *Context) SetPropertyNumber(n NodeID, name string, value float64) {
 	c.record(changeset.NewSetPropertyNumber(n, name, value))
 }

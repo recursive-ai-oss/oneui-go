@@ -42,16 +42,13 @@ func TestReloadedTypedElement(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.TimeChanged.Raise("0:42")
-	p.Ended.Fire()
+	p.Ended.Raise(struct{}{})
 	if n, _ := doc.Query("p"); n.TextContent() != "0:42 / 1" {
 		t.Fatalf("after the events: %s", doc.HTML())
 	}
 	page.SetVolume(4)
 	if h := doc.HTML(); !strings.Contains(h, `.volume="4"`) {
 		t.Fatalf("after a state change: %s", h)
-	}
-	if p.TimeChanged.Len() != 1 {
-		t.Fatalf("subscriptions: %d", p.TimeChanged.Len())
 	}
 	// A template that keeps the expressions and moves the element about is applied, and the handlers
 	// are subscribed again.
@@ -65,6 +62,12 @@ func TestReloadedTypedElement(t *testing.T) {
 		t.Fatal(err)
 	}
 	p2.TimeChanged.Raise("1:00")
+	// The old proxy's handlers went with the old scope.
+	plays := page.Plays
+	p.Ended.Raise(struct{}{})
+	if page.Plays != plays {
+		t.Fatalf("a handler of the replaced template still runs: %d plays, was %d", page.Plays, plays)
+	}
 	if n, _ := doc.Query("p"); !strings.HasPrefix(n.TextContent(), "1:00") {
 		t.Fatalf("after reload: %s", doc.HTML())
 	}

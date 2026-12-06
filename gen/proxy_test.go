@@ -124,7 +124,7 @@ func TestProxyDiagnostics(t *testing.T) {
 // A warning leaves the code in the result and the diagnostics empty.
 func TestProxyWarningKeepsFiles(t *testing.T) {
 	res := runProxy(t, `<x-player><span slot="footer">x</span></x-player>`)
-	if res.HasErrors() || len(res.Warnings) != 1 || res.Warnings[0].ID != "OUI0084" || len(res.Files) == 0 || res.Err() != nil {
+	if res.HasErrors() || len(res.Warnings) != 1 || res.Warnings[0].ID != "OUI0084" || !res.Warnings[0].Warning || len(res.Files) == 0 || res.Err() != nil {
 		t.Fatalf("%+v", res)
 	}
 }

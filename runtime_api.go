@@ -179,8 +179,10 @@ func (b *Base) SetInterval(d time.Duration, fn func()) (*Timer, error) {
 // Mount builds a top-level component into the root container and commits.
 // Its OnMounted runs after the commit. It returns an error for a nil or
 // already mounted component, and the error of a typed custom element whose
-// proxy could not be had once the commit is applied (see [ErrNoProxyHost]);
-// the component stays mounted then.
+// proxy could not be had once the commit is applied, as a [*MountError]
+// (errors.Is finds [ErrNoProxyHost] or [ErrProxyType] in it): the component is
+// mounted then, its nodes are in the document and its other bindings work, and
+// the error is a report, not a rollback.
 func (c *Context) Mount(comp Component) error { return c.mount(nil, comp, Root, Append) }
 
 // MountAt is [Context.Mount] into another parent, before a sibling ([Append] for the end).
@@ -573,8 +575,13 @@ func StableRows(positions []int) []bool {
 	return stable
 }
 
-// RowItem is implemented by the element type of an each block's list when its
-// rows can tell whether they need to be read again. A list of plain value
+// RowItem is implemented by the element type T of an each block's list
+// (`[]T`) when its rows can tell whether they need to be read again. The method
+// may be declared on T or on *T, and is found by its name and signature,
+// `Same(previous T) bool`. It says "the same for everything a template reads",
+// which is weaker than equality, so it is not called Equal. A list of pointers
+// has no such method (a pointer type has no methods of its own), so its rows
+// are always read again. A list of plain value
 // types (numbers, strings, booleans and arrays or structs of them) skips the
 // rows whose item did not change on its own. An item that holds a pointer,
 // slice, map or interface can change behind an unchanged value, so by default

@@ -52,7 +52,7 @@ func Example() {
 	// The element raises its events: the page's handlers run, one change set each.
 	p, _ := page.Player.Proxy()
 	p.TimeChanged.Raise("0:42")
-	p.Ended.Fire()
+	p.Ended.Raise(struct{}{})
 	n, _ := doc.Query("p")
 	fmt.Println(n.TextContent())
 
@@ -105,7 +105,10 @@ func TestProxyRefBeforeAndAfterMount(t *testing.T) {
 		t.Fatalf("after unmount: %v", err)
 	}
 	// An unmounted page no longer reacts to the element's events.
-	if p.TimeChanged.Len() != 0 || p.Ended.Len() != 0 {
-		t.Errorf("subscriptions left: %d %d", p.TimeChanged.Len(), p.Ended.Len())
+	plays := page.Plays
+	p.TimeChanged.Raise("9:99")
+	p.Ended.Raise(struct{}{})
+	if page.Plays != plays || page.Time == "9:99" {
+		t.Errorf("handlers left after unmount: plays %d, was %d; time %q", page.Plays, plays, page.Time)
 	}
 }
