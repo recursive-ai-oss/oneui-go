@@ -1,0 +1,5 @@
+<x-player id="p" ref="{Player}" src="{Name}" volume="{Count}" muted="{Agree}" ratio="{Ratio}" mode="{Theme}" max-items="5" active-tab="t"
+  on:time-changed="OnStr" on:ended="Inc" on:moved="{Count = e}">
+  <span slot="header">{Name}</span>
+</x-player>
+<button on:click="{SetCount(3)}">x</button>

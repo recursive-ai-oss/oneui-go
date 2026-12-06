@@ -104,7 +104,7 @@ func TestDecodeRejects(t *testing.T) {
 		"not json":         `nope`,
 		"two objects":      `{"version":3,"sequence":1,"changes":[]}{}`,
 		"no version":       `{"sequence":1,"changes":[]}`,
-		"version 4":        `{"version":4,"sequence":1,"changes":[]}`,
+		"version 5":        `{"version":5,"sequence":1,"changes":[]}`,
 		"version 0":        `{"version":0,"sequence":1,"changes":[]}`,
 		"unknown kind":     `{"version":3,"sequence":1,"changes":[{"kind":"Explode"}]}`,
 		"no kind":          `{"version":3,"sequence":1,"changes":[{"node":2}]}`,

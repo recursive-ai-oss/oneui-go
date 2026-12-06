@@ -21,6 +21,7 @@ type env struct {
 	in     *instance
 	rows   []*rowVar
 	ev     *oneui.Event
+	evv    reflect.Value // the argument of a typed proxy's event, when it has one
 	locals map[string]reflect.Value
 }
 
@@ -224,6 +225,9 @@ func (e *env) ident(x *ast.Ident, uses map[*ast.Ident]compiler.Use) reflect.Valu
 			}
 			fail("constant %s is not known to the reload tables", x.Name)
 		case compiler.UseEvent:
+			if e.evv.IsValid() {
+				return e.evv
+			}
 			return reflect.ValueOf(e.ev)
 		case compiler.UseLocal:
 			if v, ok := e.locals[x.Name]; ok {

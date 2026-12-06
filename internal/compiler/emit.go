@@ -224,6 +224,8 @@ func (e *emitter) goType(t *Type) string {
 		return "[]" + e.goType(t.Elem)
 	case KRef:
 		return "oneui.ElementRef"
+	case KProxyRef:
+		return "oneui.ProxyRef[" + e.proxyTypeName(t) + "]"
 	case KFunc:
 		ps := make([]string, len(t.Params))
 		for i, p := range t.Params {
@@ -457,6 +459,7 @@ func (e *emitter) elem(el *Elem, sv string) string {
 	for _, a := range el.Attrs {
 		e.attr(n, sv, a)
 	}
+	e.typedProps(el, n, sv)
 	for _, cl := range el.Classes {
 		m, always := e.maskOf(cl.Cond)
 		e.w("rt.Class(%s, %s, %q, %s, %v, func() bool { return %s })\n", sv, n, cl.Name, m, always, e.expr(cl.Cond))
@@ -471,11 +474,9 @@ func (e *emitter) elem(el *Elem, sv string) string {
 	for _, b := range el.Binds {
 		e.twoWay(n, sv, b)
 	}
-	if el.RefExpr != nil {
-		e.w("rt.Ref(%s, &%s, %s)\n", sv, e.expr(el.RefExpr), n)
-	}
-	if el.Ref != nil {
-		e.w("rt.Ref(%s, &c.%s, %s)\n", sv, el.Ref.Name, n)
+	e.refCall(el, n, sv)
+	if el.Proxy != nil {
+		e.proxySetup(el, n, sv)
 	}
 	e.block(el.Children, sv, n, "oneui.Append", false)
 	return n

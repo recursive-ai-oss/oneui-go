@@ -61,10 +61,68 @@
 //   - Update(dirty) runs when state bits are set: for each bit it writes the
 //     nodes that read that state with SetText, SetAttribute, SetClass,
 //     SetStyle and SetProperty, and reconciles each-blocks with [Rows].
-//   - Element references are [ElementRef] fields bound with [ElementRef.Bind].
+//   - Element references are [ElementRef] fields bound with [ElementRef.Bind];
+//     a typed element's are [ProxyRef] fields.
+//   - A property of a typed custom element is written with
+//     [Context.SetPropertyText], [Context.SetPropertyBool],
+//     [Context.SetPropertyNumber] and [Context.SetPropertyNull].
 //   - Lifecycle: optional [Mounter] and [Disposer] methods.
 //   - Timers: [Base.SetTimeout] and [Base.SetInterval]; they stop when the
 //     component is unmounted.
+//
+// # Typed custom elements
+//
+// A custom element a template uses (<x-player>) is unchecked unless a Go
+// struct, a proxy, describes it. `oneui generate` then checks the element at
+// build time: its properties and their types (OUI0081, OUI0083), the events
+// it raises (OUI0082), its slots (OUI0084, a warning) and the type of its ref.
+// A proxy is a struct with two comment lines and plain fields, in the
+// component's package or in a package of the module it imports:
+//
+//	// PlayerProxy is the typed view of <x-player>.
+//	//
+//	//oneui:element x-player
+//	//oneui:slot header
+//	type PlayerProxy struct {
+//		Src         string
+//		Volume      *int                   // a pointer is a nullable number
+//		Muted       bool
+//		Mode        Mode                   // a named string type is an enum
+//		ActiveTab   string `oneui:"name=activeTab"`
+//		Duration    float64 `oneui:"readonly"`
+//		TimeChanged oneui.Signal[string]   // an event with one argument
+//		Ended       oneui.Signal[struct{}] // an event with none
+//	}
+//
+// Every exported field is a property, except a [Signal], which is an event; a
+// field tagged readonly cannot be set from a template, `name=` gives the name
+// a script host knows (the camel-cased Go name by default: MaxItems is
+// maxItems), and a struct with no //oneui:slot line allows every slot name. A
+// property is a string, a bool, any integer or floating point type, or a
+// named string type, whose typed constants are the values a template may
+// write. The template then reads
+//
+//	<x-player ref="{Player}" src="{Source}" volume="{Volume}" muted
+//	    on:time-changed="OnTime">
+//	  <b slot="header">{Title}</b>
+//	</x-player>
+//
+// with `Player oneui.ProxyRef[PlayerProxy]` on the component. A property is
+// sent as a SetProperty change that names the value's type
+// ([changeset.ValueKind]: text, boolean, number or null), so a script host
+// sets false, 3 or null rather than text; the change set that carries it has
+// protocol version 4 ([changeset.VersionTyped]), and a set without one keeps
+// version 3. An `on:` handler is subscribed to the proxy's [Signal], not to a
+// DOM listener, and the handler method takes the event's argument (or
+// nothing); an inline statement reads it as e.
+//
+// The proxy object comes from the host, an [ElementProxyHost] the context's
+// sink implements or [WithElementProxies] supplies. The context asks for it
+// only after the sink has applied the commit that created the element, so the
+// host can map the node to the element it made, and it asks once per element.
+// The host returns the same *PlayerProxy for the same node and calls Raise on
+// its signals when the element raises the events. A template that needs a
+// proxy and finds no host makes [Context.Mount] return [ErrNoProxyHost].
 //
 // # Errors
 //

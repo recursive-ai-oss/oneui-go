@@ -93,7 +93,24 @@ func (c Change) AppendJSON(dst []byte) []byte {
 		dst = append(dst, `,"value":`...)
 		dst = appendJSONString(dst, c.Value)
 	}
+	if c.Kind == SetProperty && c.ValueKind != ValueNone {
+		dst = append(dst, `,"valueKind":`...)
+		dst = appendJSONString(dst, c.ValueKind.String())
+		if c.ValueKind == ValueNumber {
+			dst = append(dst, `,"number":`...)
+			dst = appendJSONNumber(dst, c.Number)
+		}
+	}
 	return append(dst, '}')
+}
+
+// appendJSONNumber writes f as a JSON number; JSON has no NaN or infinities,
+// so those are written as the strings "NaN", "Infinity" and "-Infinity".
+func appendJSONNumber(dst []byte, f float64) []byte {
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return appendJSONString(dst, FormatNumber(f))
+	}
+	return append(dst, FormatNumber(f)...)
 }
 
 const hexDigits = "0123456789abcdef"
@@ -146,6 +163,9 @@ type jsonChange struct {
 	Before uint32  `json:"before"`
 	Name   *string `json:"name"`
 	Value  *string `json:"value"`
+
+	ValueKind *string         `json:"valueKind"`
+	Number    json.RawMessage `json:"number"`
 }
 
 type jsonSet struct {
@@ -206,9 +226,77 @@ func DecodeJSON(data []byte, lim Limits) (ChangeSet, error) {
 			}
 			c.Value = *jc.Value
 		}
+		if jc.ValueKind != nil || jc.Number != nil {
+			if err := jsonTyped(&c, &jc, cs.Version, i); err != nil {
+				return ChangeSet{}, err
+			}
+		}
 		cs.Changes[i] = c.normalized()
 	}
 	return cs, nil
+}
+
+// jsonTyped reads the version 4 fields of a SetProperty.
+func jsonTyped(c *Change, jc *jsonChange, version, i int) error {
+	if c.Kind != SetProperty {
+		return &DecodeError{-1, fmt.Sprintf("change %d: valueKind and number belong to SetProperty", i)}
+	}
+	if version < VersionTyped {
+		return &DecodeError{-1, fmt.Sprintf("change %d: valueKind needs version %d", i, VersionTyped)}
+	}
+	kind := ValueNone
+	if jc.ValueKind != nil {
+		k, ok := ParseValueKind(*jc.ValueKind)
+		if !ok {
+			return &DecodeError{-1, fmt.Sprintf("change %d: unknown valueKind %q", i, truncate(*jc.ValueKind))}
+		}
+		kind = k
+	}
+	c.ValueKind = kind
+	if jc.Number != nil {
+		if kind != ValueNumber {
+			return &DecodeError{-1, fmt.Sprintf("change %d: number needs valueKind Number", i)}
+		}
+		f, err := parseJSONNumber(jc.Number)
+		if err != nil {
+			return &DecodeError{-1, fmt.Sprintf("change %d: %v", i, err)}
+		}
+		c.Number = f
+	}
+	return nil
+}
+
+// ParseValueKind is the inverse of [ValueKind.String].
+func ParseValueKind(s string) (ValueKind, bool) {
+	for i, n := range valueKindNames {
+		if n == s {
+			return ValueKind(i), true
+		}
+	}
+	return 0, false
+}
+
+func parseJSONNumber(raw json.RawMessage) (float64, error) {
+	if len(raw) > 0 && raw[0] == '"' {
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return 0, fmt.Errorf("number is not a number")
+		}
+		switch s {
+		case "NaN":
+			return math.NaN(), nil
+		case "Infinity":
+			return math.Inf(1), nil
+		case "-Infinity":
+			return math.Inf(-1), nil
+		}
+		return 0, fmt.Errorf("number is not a number")
+	}
+	f, err := strconv.ParseFloat(string(raw), 64)
+	if err != nil || math.IsInf(f, 0) {
+		return 0, fmt.Errorf("number is not a finite number")
+	}
+	return f, nil
 }
 
 func truncate(s string) string {
@@ -219,8 +307,8 @@ func truncate(s string) string {
 }
 
 func checkVersion(v int) error {
-	if v < 1 || v > Version {
-		return &DecodeError{-1, fmt.Sprintf("version %d is not 1 to %d", v, Version)}
+	if v < 1 || v > MaxVersion {
+		return &DecodeError{-1, fmt.Sprintf("version %d is not 1 to %d", v, MaxVersion)}
 	}
 	return nil
 }
@@ -230,7 +318,9 @@ func checkVersion(v int) error {
 // AppendBinary appends the compact binary encoding of cs to dst: uvarint
 // version, sequence and change count, then per change one kind byte followed
 // by the fields the kind uses (uvarint ids; strings as uvarint length and
-// bytes). The output is deterministic.
+// bytes). In a set of version 4 a SetProperty ends with its value kind (one
+// byte) and, for a number, the eight bytes of its bits, little endian. The
+// output is deterministic.
 func (cs ChangeSet) AppendBinary(dst []byte) []byte {
 	dst = binary.AppendUvarint(dst, uint64(cs.Version))
 	dst = binary.AppendUvarint(dst, cs.Sequence)
@@ -258,6 +348,13 @@ func (cs ChangeSet) AppendBinary(dst []byte) []byte {
 		if f&fValue != 0 {
 			dst = binary.AppendUvarint(dst, uint64(len(c.Value)))
 			dst = append(dst, c.Value...)
+		}
+		if c.Kind == SetProperty && cs.Version >= VersionTyped {
+			// Version 4 appends the value's type, and a number's eight bytes.
+			dst = append(dst, byte(c.ValueKind))
+			if c.ValueKind == ValueNumber {
+				dst = binary.LittleEndian.AppendUint64(dst, math.Float64bits(c.Number))
+			}
 		}
 	}
 	return dst
@@ -303,6 +400,30 @@ func (r *reader) str(max int) (string, error) {
 	return s, nil
 }
 
+// typed reads the version 4 tail of a SetProperty: the value kind and, for a
+// number, its eight bytes.
+func (r *reader) typed(c *Change) error {
+	if r.off >= len(r.b) {
+		return &DecodeError{r.off, "truncated"}
+	}
+	k := ValueKind(r.b[r.off])
+	if !k.Valid() {
+		return &DecodeError{r.off, "unknown value kind"}
+	}
+	r.off++
+	c.ValueKind = k
+	if k == ValueNumber {
+		if len(r.b)-r.off < 8 {
+			return &DecodeError{r.off, "truncated"}
+		}
+		c.Number = math.Float64frombits(binary.LittleEndian.Uint64(r.b[r.off:]))
+		r.off += 8
+	}
+	c.Kind = SetProperty
+	*c = c.normalized()
+	return nil
+}
+
 // DecodeBinary decodes the encoding of [ChangeSet.AppendBinary]. The whole
 // input must be consumed. Strings are copied, so data may be reused.
 // Errors are *[DecodeError] and wrap [ErrMalformed].
@@ -316,8 +437,8 @@ func DecodeBinary(data []byte, lim Limits) (ChangeSet, error) {
 	if err != nil {
 		return ChangeSet{}, err
 	}
-	if ver < 1 || ver > Version {
-		return ChangeSet{}, &DecodeError{0, fmt.Sprintf("version %d is not 1 to %d", ver, Version)}
+	if ver < 1 || ver > MaxVersion {
+		return ChangeSet{}, &DecodeError{0, fmt.Sprintf("version %d is not 1 to %d", ver, MaxVersion)}
 	}
 	seq, err := r.uvarint()
 	if err != nil {
@@ -374,6 +495,11 @@ func DecodeBinary(data []byte, lim Limits) (ChangeSet, error) {
 				return ChangeSet{}, err
 			}
 		}
+		if k == SetProperty && cs.Version >= VersionTyped {
+			if err := r.typed(&c); err != nil {
+				return ChangeSet{}, err
+			}
+		}
 		cs.Changes = append(cs.Changes, c)
 	}
 	if r.off != len(data) {
@@ -399,6 +525,14 @@ func (c Change) normalized() Change {
 		c.Name = ""
 	}
 	if f&fValue == 0 {
+		c.Value = ""
+	}
+	if c.Kind != SetProperty {
+		c.ValueKind, c.Number = ValueNone, 0
+	} else if c.ValueKind != ValueNumber {
+		c.Number = 0
+	}
+	if c.Kind == SetProperty && c.ValueKind == ValueNull {
 		c.Value = ""
 	}
 	return c

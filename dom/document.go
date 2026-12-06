@@ -142,8 +142,8 @@ func (d *Document) get(cs changeset.ChangeSet, i int, id changeset.NodeID) (*Nod
 // Events the set causes (focus moves) are delivered to the dispatcher after
 // the set has been applied, before Apply returns.
 func (d *Document) Apply(cs changeset.ChangeSet) error {
-	if cs.Version < 1 || cs.Version > changeset.Version {
-		return d.fail(cs, -1, "version %d is not 1 to %d", cs.Version, changeset.Version)
+	if cs.Version < 1 || cs.Version > changeset.MaxVersion {
+		return d.fail(cs, -1, "version %d is not 1 to %d", cs.Version, changeset.MaxVersion)
 	}
 	if cs.Sequence != d.seq+1 {
 		return d.fail(cs, -1, "sequence %d, expected %d", cs.Sequence, d.seq+1)
@@ -340,6 +340,9 @@ func (d *Document) write(cs changeset.ChangeSet, i int, n *Node, c changeset.Cha
 	case changeset.RemoveStyle:
 		n.style.del(c.Name)
 	case changeset.SetProperty:
+		if c.ValueKind != changeset.ValueNone && (cs.Version < changeset.VersionTyped || !c.ValueKind.Valid()) {
+			return d.fail(cs, i, "value kind %s needs version %d", c.ValueKind, changeset.VersionTyped)
+		}
 		n.props.set(c.Name, c.Value)
 	case changeset.AddListener:
 		n.addListener(c.Name)

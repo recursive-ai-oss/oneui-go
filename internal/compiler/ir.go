@@ -79,18 +79,45 @@ type IPart struct {
 
 // Elem is an element.
 type Elem struct {
-	Tag      string
-	SVG      bool
-	Attrs    []*IAttr
-	Classes  []*ClassToggle
-	Styles   []*StyleBind
-	Listen   []*Listener
-	Binds    []*TwoWay
-	Ref      *Field
-	RefExpr  *Expr // ref="{item.Field}" in an each block: an ElementRef field of the row's item
+	Tag     string
+	SVG     bool
+	Attrs   []*IAttr
+	Classes []*ClassToggle
+	Styles  []*StyleBind
+	Listen  []*Listener
+	Binds   []*TwoWay
+	Ref     *Field
+	RefExpr *Expr // ref="{item.Field}" in an each block: an ElementRef field of the row's item
+	// Proxy is the typed description of a custom element, nil for every other element. TProps are
+	// its properties set from markup and Subs the handlers of its events, in source order.
+	Proxy    *Proxy
+	TProps   []*TypedProp
+	Subs     []*ProxySub
 	Children Block
 	Pos      template.Pos
 	Scoped   bool
+}
+
+// TypedProp is a property of a typed custom element set from markup.
+type TypedProp struct {
+	Prop *ProxyProp
+	// Static is true for a literal, whose value is Text, Bool or Number by the property's kind.
+	Static bool
+	Text   string
+	Bool   bool
+	Number float64
+	// Expr is the one expression that gives the value, Parts the text and expressions of a string.
+	Expr  *Expr
+	Parts []IPart
+}
+
+// ProxySub is the handler of an event of a typed custom element.
+type ProxySub struct {
+	Event  *ProxyEvent
+	Method *Method // nil for inline statements
+	// Arg is true when the handler takes the event's argument.
+	Arg    bool
+	Inline *Stmts
 }
 
 // IAttr is an attribute, static when Expr and Parts are empty.

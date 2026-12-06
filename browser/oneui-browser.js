@@ -1,6 +1,6 @@
 // oneui-browser.js: the browser half of the oneui change-set bridge.
 //
-// It applies change sets (protocol 3, binary encoding) to the real DOM, reports DOM events back to the
+// It applies change sets (protocol 4, binary encoding) to the real DOM, reports DOM events back to the
 // Go runtime and answers the layout and focus questions of the Queries interface. The Go package
 // recursiveai.org/go/oneui/browser drives it; this file has no other dependency.
 //
@@ -47,6 +47,16 @@
         mul *= 128;
       }
       throw new Error('varint overflow');
+    }
+    byte() {
+      if (this.i >= this.n) throw new Error('truncated change set');
+      return this.b[this.i++];
+    }
+    f64() {
+      if (this.n - this.i < 8) throw new Error('truncated change set');
+      const x = new DataView(this.b.buffer, this.b.byteOffset + this.i, 8).getFloat64(0, true);
+      this.i += 8;
+      return x;
     }
     str() {
       const len = this.uvarint();
@@ -134,7 +144,7 @@
     applyBytes(bytes, length) {
       const r = new Reader(bytes, length);
       const version = r.uvarint();
-      if (version < 1 || version > 3) throw new Error('unsupported protocol version ' + version);
+      if (version < 1 || version > 4) throw new Error('unsupported protocol version ' + version);
       r.uvarint(); // sequence
       const count = r.uvarint();
       if (count > MAX_CHANGES) throw new Error('too many changes');
@@ -155,7 +165,14 @@
             case 'v': value = r.str(); break;
           }
         }
-        this.change(kind, node, other, before, name, value, scrolls);
+        // Version 4 ends a SetProperty with the value's type and, for a number, its eight bytes.
+        let vkind = 0, vnum = 0;
+        if (version >= 4 && kind === KIND.SetProperty) {
+          vkind = r.byte();
+          if (vkind > 4) throw new Error('unknown value kind ' + vkind);
+          if (vkind === 4) vnum = r.f64();
+        }
+        this.change(kind, node, other, before, name, value, scrolls, vkind, vnum);
       }
       for (const [el, name, v] of this.again) el[name] = v;
       this.again = null;
@@ -167,7 +184,7 @@
       for (const s of scrolls) s();
     }
 
-    change(kind, node, other, before, name, value, scrolls) {
+    change(kind, node, other, before, name, value, scrolls, vkind, vnum) {
       switch (kind) {
         case KIND.CreateElement:
           this.bind(node, this.doc.createElement(name));
@@ -223,12 +240,20 @@
           break;
         case KIND.SetProperty: {
           const el = this.element(node);
-          const v = BOOLEAN_PROPS.has(name) ? value === 'true' : value;
+          // A typed value (protocol 4) is set as the type it names; an untyped one by the name.
+          let v;
+          switch (vkind) {
+            case 1: v = null; break;
+            case 2: v = value; break;
+            case 3: v = value === 'true'; break;
+            case 4: v = vnum; break;
+            default: v = BOOLEAN_PROPS.has(name) ? value === 'true' : value;
+          }
           el[name] = v;
           // A control sanitises a value against the state it has when the property is set: a select
           // with no options yet, a range with no min and max yet. The set may finish that state
           // later, so the request is checked again once every change has been applied.
-          if (el[name] !== v) this.again.push([el, name, v]);
+          if (el[name] !== v && !(v !== v && el[name] !== el[name])) this.again.push([el, name, v]);
           break;
         }
         case KIND.AddListener:
@@ -443,5 +468,5 @@
     }
   }
 
-  g.oneuiBrowser = { Host, defineElement, version: 3 };
+  g.oneuiBrowser = { Host, defineElement, version: 4 };
 })(globalThis);
