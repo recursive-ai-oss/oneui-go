@@ -81,42 +81,42 @@ func (in *instance) proxy(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env
 		}
 		host := ctx.ElementProxies()
 		if host == nil {
-			ctx.ReportMount(oneui.ErrNoProxyHost)
+			ctx.ReportMount(n, el.Tag, oneui.ErrNoProxyHost)
 			return
 		}
 		v, err := host.ElementProxy(n, el.Tag)
 		if err != nil {
-			ctx.ReportMount(err)
+			ctx.ReportMount(n, el.Tag, err)
 			return
 		}
 		pv := reflect.ValueOf(v)
 		if ref.IsValid() {
 			set := ref.MethodByName("SetProxy")
 			if !pv.IsValid() || pv.Kind() != reflect.Pointer || !pv.Type().AssignableTo(set.Type().In(0)) {
-				ctx.ReportMount(oneui.ErrProxyType)
+				ctx.ReportMount(n, el.Tag, oneui.ErrProxyType)
 				return
 			}
 			set.Call([]reflect.Value{pv})
 		}
 		if !pv.IsValid() || pv.Kind() != reflect.Pointer || pv.Elem().Kind() != reflect.Struct {
-			ctx.ReportMount(oneui.ErrProxyType)
+			ctx.ReportMount(n, el.Tag, oneui.ErrProxyType)
 			return
 		}
 		for _, sub := range el.Subs {
-			in.subscribe(sub, pv, s, e)
+			in.subscribe(n, el.Tag, sub, pv, s, e)
 		}
 	})
 }
 
-func (in *instance) subscribe(sub *compiler.ProxySub, pv reflect.Value, s *rt.Scope, e *env) {
+func (in *instance) subscribe(pn oneui.NodeID, ptag string, sub *compiler.ProxySub, pv reflect.Value, s *rt.Scope, e *env) {
 	f := pv.Elem().FieldByName(sub.Event.Name)
 	if !f.IsValid() || !f.CanAddr() {
-		in.ctx.ReportMount(oneui.ErrProxyType)
+		in.ctx.ReportMount(pn, ptag, oneui.ErrProxyType)
 		return
 	}
 	m := f.Addr().MethodByName("Subscribe")
 	if !m.IsValid() {
-		in.ctx.ReportMount(oneui.ErrProxyType)
+		in.ctx.ReportMount(pn, ptag, oneui.ErrProxyType)
 		return
 	}
 	fn := reflect.MakeFunc(m.Type().In(0), func(args []reflect.Value) []reflect.Value {

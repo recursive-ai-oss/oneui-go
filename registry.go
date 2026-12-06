@@ -1,7 +1,6 @@
 package oneui
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -9,7 +8,9 @@ import (
 	"recursiveai.org/go/oneui/internal/customname"
 )
 
-// Errors returned by [Registry]. Test with errors.Is.
+// Errors returned by [Registry]. Test with errors.Is: each wraps
+// [ErrInvalidArgument] (a value the caller passed) or [ErrInvalidOperation] (a
+// factory that broke its contract), so one check covers a family.
 var (
 	// ErrInvalidTag is returned by [Registry.Define] and [Registry.Create] for
 	// a tag that is not a valid custom element name: it must start with a
@@ -18,14 +19,17 @@ var (
 	// font-face, font-face-src, font-face-uri, font-face-format,
 	// font-face-name, missing-glyph) (HTML Standard, "valid custom element
 	// name").
-	ErrInvalidTag = errors.New("oneui: invalid custom element tag")
+	// It wraps [ErrInvalidArgument].
+	ErrInvalidTag = fmt.Errorf("%w: invalid custom element tag", ErrInvalidArgument)
 	// ErrTagDefined is returned by [Registry.Define] for a tag the registry
-	// already holds. The first definition stays.
-	ErrTagDefined = errors.New("oneui: tag already defined")
-	// ErrNilFactory is returned by [Registry.Define] for a nil factory.
-	ErrNilFactory = errors.New("oneui: nil component factory")
+	// already holds. The first definition stays. It wraps [ErrInvalidArgument].
+	ErrTagDefined = fmt.Errorf("%w: tag already defined", ErrInvalidArgument)
+	// ErrNilFactory is returned by [Registry.Define] for a nil factory. It wraps
+	// [ErrInvalidArgument].
+	ErrNilFactory = fmt.Errorf("%w: nil component factory", ErrInvalidArgument)
 	// ErrNotDefined is returned by [Registry.Create] for a tag nobody defined.
-	ErrNotDefined = errors.New("oneui: tag not defined")
+	// It wraps [ErrInvalidArgument].
+	ErrNotDefined = fmt.Errorf("%w: tag not defined", ErrInvalidArgument)
 	// ErrFactoryResult is returned by [Registry.Create] when the tag's factory
 	// returns nil. It wraps [ErrInvalidOperation].
 	ErrFactoryResult = fmt.Errorf("%w: the component factory returned nil", ErrInvalidOperation)

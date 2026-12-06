@@ -1,6 +1,9 @@
 package rt
 
 import (
+	"fmt"
+	"math"
+
 	"recursiveai.org/go/oneui"
 )
 
@@ -30,7 +33,8 @@ func Typed[T PropType](s *Scope, n oneui.NodeID, name string, mask uint64, alway
 	ctx := s.Ctx
 	setTyped(ctx, n, name, last)
 	s.add(mask, always, func() {
-		if v := f(); v != last {
+		// A NaN is never equal to itself; compare it as a number would be sent.
+		if v := f(); v != last && !(isNaN(v) && isNaN(last)) {
 			last = v
 			setTyped(ctx, n, name, v)
 		}
@@ -51,7 +55,7 @@ func TypedPtr[T PropType](s *Scope, n oneui.NodeID, name string, mask uint64, al
 	write(last)
 	s.add(mask, always, func() {
 		v := f()
-		if (v == nil) == (last == nil) && (v == nil || *v == *last) {
+		if (v == nil) == (last == nil) && (v == nil || *v == *last || (isNaN(*v) && isNaN(*last))) {
 			return
 		}
 		if v == nil {
@@ -62,6 +66,11 @@ func TypedPtr[T PropType](s *Scope, n oneui.NodeID, name string, mask uint64, al
 		}
 		write(v)
 	})
+}
+
+func isNaN[T PropType](v T) bool {
+	f, ok := any(v).(float64)
+	return ok && math.IsNaN(f)
 }
 
 // NumberPtr converts a pointer to any number type to the *float64 [TypedPtr]
@@ -98,9 +107,9 @@ func Proxy[T any](s *Scope, n oneui.NodeID, tag string, ref *oneui.ProxyRef[T], 
 		if s.dead {
 			return
 		}
-		p, err := oneui.Proxy[T](ctx, n, tag)
+		p, err := proxyOf[T](ctx, n, tag)
 		if err != nil {
-			ctx.ReportMount(err)
+			ctx.ReportMount(n, tag, err)
 			return
 		}
 		if ref != nil {
@@ -110,6 +119,24 @@ func Proxy[T any](s *Scope, n oneui.NodeID, tag string, ref *oneui.ProxyRef[T], 
 			setup(p)
 		}
 	})
+}
+
+// proxyOf asks the host for the proxy of n and returns it as *T. It fails with
+// [oneui.ErrNoProxyHost], the host's own error, or [oneui.ErrProxyType].
+func proxyOf[T any](ctx *oneui.Context, n oneui.NodeID, tag string) (*T, error) {
+	host := ctx.ElementProxies()
+	if host == nil {
+		return nil, oneui.ErrNoProxyHost
+	}
+	v, err := host.ElementProxy(n, tag)
+	if err != nil {
+		return nil, err
+	}
+	p, ok := v.(*T)
+	if !ok || p == nil {
+		return nil, fmt.Errorf("%w: <%s> gave %T", oneui.ErrProxyType, tag, v)
+	}
+	return p, nil
 }
 
 // On subscribes h to an event of a typed element proxy for the life of the

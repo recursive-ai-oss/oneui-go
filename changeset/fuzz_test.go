@@ -62,7 +62,13 @@ func equalSets(a, b ChangeSet) bool {
 		return false
 	}
 	for i := range a.Changes {
-		if a.Changes[i] != b.Changes[i] {
+		x, y := a.Changes[i], b.Changes[i]
+		// A NaN is not == to itself (see Change.Number): compare the numbers by their text.
+		if FormatNumber(x.Number) != FormatNumber(y.Number) {
+			return false
+		}
+		x.Number, y.Number = 0, 0
+		if x != y {
 			return false
 		}
 	}

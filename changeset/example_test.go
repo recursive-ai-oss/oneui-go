@@ -31,3 +31,39 @@ func ExampleDecodeBinary() {
 	// 7 hi <nil>
 	// true
 }
+
+func ExampleNewSetPropertyNumber() {
+	c := changeset.NewSetPropertyNumber(4, "volume", 0.5)
+	fmt.Println(string(c.AppendJSON(nil)), c.MinVersion())
+	// Output: {"kind":"SetProperty","node":4,"name":"volume","value":"0.5","valueKind":"Number","number":0.5} 4
+}
+
+// A boolean carries Number 1 or 0 and null the text "null", so a sink that
+// ignores the typed members still sets the same text.
+func ExampleNewSetPropertyBool() {
+	fmt.Println(string(changeset.NewSetPropertyBool(4, "muted", true).AppendJSON(nil)))
+	fmt.Println(string(changeset.NewSetPropertyNull(4, "poster").AppendJSON(nil)))
+	// Output:
+	// {"kind":"SetProperty","node":4,"name":"muted","value":"true","valueKind":"Boolean","number":1}
+	// {"kind":"SetProperty","node":4,"name":"poster","value":"null","valueKind":"Null"}
+}
+
+func ExampleNewSetPropertyText() {
+	c := changeset.NewSetPropertyText(4, "src", "a.mp4")
+	fmt.Println(string(c.AppendJSON(nil)))
+	// Output: {"kind":"SetProperty","node":4,"name":"src","value":"a.mp4","valueKind":"Text"}
+}
+
+// A producer that writes sets by hand stamps each with the lowest version that
+// can express its changes.
+func ExampleChangeSet_MinVersion() {
+	changes := []changeset.Change{changeset.NewCreateElement(2, "x-player"), changeset.NewSetPropertyBool(2, "muted", true)}
+	cs := changeset.ChangeSet{Sequence: 1, Changes: changes}
+	cs.Version = cs.MinVersion()
+	fmt.Println(cs.Version, cs.Check())
+	cs.Version = 3
+	fmt.Println(cs.Check() != nil)
+	// Output:
+	// 4 <nil>
+	// true
+}

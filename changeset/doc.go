@@ -16,17 +16,35 @@
 //
 // # Versions
 //
-// A set carries the lowest version that can express its changes. [Version] (3)
-// is what every set without a typed property value has, so a sink that speaks
-// version 3 keeps working. Version 4 ([VersionTyped]) adds to [SetProperty] the
-// [Change.ValueKind] and [Change.Number], and a set with such a change is
-// stamped 4; a sink that implements only version 3 refuses it, as it refuses
-// any version above its own, and a sink that reads version 4 and ignores the
-// two fields sets the text in Value, as before. In the binary encoding a
-// version 4 SetProperty ends with one byte for the kind and, for a number, eight
-// bytes of its IEEE 754 bits (little endian); a set of version 3 or lower is
-// encoded exactly as before. In JSON the two fields are the optional members
-// "valueKind" and "number" of the change.
+// A set carries the lowest version that can express its changes
+// ([ChangeSet.MinVersion]). [Version] (3) is what every set without a typed
+// property value has, so a sink that speaks version 3 keeps working; it is not
+// an upper bound, use [MaxVersion] for that. Version 4 ([VersionTyped]) adds to
+// [SetProperty] the [Change.ValueKind] and [Change.Number], and a set with such
+// a change is stamped 4. A sink that implements only version 3 refuses the
+// whole set, as it refuses any version above its own: that is the fail-safe,
+// and a typed write only exists when an application uses typed custom element
+// properties, which need a host that reads version 4. A sink that reads
+// version 4 and ignores the two fields sets the text in Value, as before.
+//
+// The members of a typed change agree, so two sinks reading one change get one
+// value. The kinds and what they carry (the same as the public protocol
+// description of the other OneUI implementations):
+//
+//	None     Value is text (a Value of "null" means null); Number 0
+//	Null     Value "null"; Number 0
+//	Text     Value is the string; Number 0
+//	Boolean  Value "true" or "false"; Number 1 or 0
+//	Number   Value is [FormatNumber] of Number; Number is the double
+//
+// Decoders derive Value from Number for a number and Number from Value for a
+// boolean, and return an error wrapping [ErrMalformed] when the wire members
+// disagree. In the binary encoding a version 4 SetProperty ends with one byte
+// for the kind and, for a number only, eight bytes of its IEEE 754 bits (little
+// endian); a boolean's Number is read from its Value. A set of version 3 or
+// lower is encoded exactly as before. In JSON the two fields are the optional
+// members "valueKind" and "number" of the change. Both encoders leave the typed
+// members out of a set below version 4; [ChangeSet.Check] reports that case.
 //
 // # Concurrency
 //

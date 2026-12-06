@@ -11,8 +11,9 @@ import (
 // value: the version a producer stamps on every such set. Version 2 added
 // [CreateElementNS] and [Focus]; version 3 added the scroll kinds. Every
 // earlier kind keeps its meaning and encoding, so a sink that implements
-// version 3 also accepts versions 1 and 2. [MaxVersion] is the highest version
-// this package reads.
+// version 3 also accepts versions 1 and 2. It is not an upper bound: a set may
+// be version 4 ([VersionTyped]), so a sink checks a set against [MaxVersion],
+// the highest version this package reads.
 const Version = 3
 
 // VersionTyped is the protocol version that adds typed property values: a
@@ -205,14 +206,15 @@ const (
 	// producers before version 4 wrote, and what the form properties
 	// "value" and "checked" use.
 	ValueNone ValueKind = iota
-	// ValueNull: the property is set to null; Value is empty.
+	// ValueNull: the property is set to null; Value is the text "null".
 	ValueNull
 	// ValueText: Value is a string the host sets as is.
 	ValueText
-	// ValueBoolean: Value is "true" or "false" and the host sets a boolean.
-	ValueBoolean
+	// ValueBool: Value is "true" or "false", Number is 1 or 0, and the host
+	// sets a boolean. The wire name of the kind is "Boolean".
+	ValueBool
 	// ValueNumber: the host sets the number in [Change.Number]. Value is its
-	// text form, [FormatNumber].
+	// text form, [FormatNumber]; decoders derive it, so the two never differ.
 	ValueNumber
 
 	valueKindCount
@@ -261,11 +263,65 @@ type Change struct {
 	Name   string
 	Value  string
 	// ValueKind (version 4, [SetProperty] only) is the type of the value. A
-	// sink that does not read it sets Value as text, as before.
+	// sink that does not read it sets Value as text, as before. A change with
+	// a ValueKind other than [ValueNone] belongs in a set of at least
+	// [VersionTyped] ([Change.MinVersion]); the reference document's Apply refuses it in
+	// an older set, and the encoders leave the typed members out of one (see
+	// [ChangeSet.Check]).
 	ValueKind ValueKind
-	// Number (version 4, [SetProperty] with [ValueNumber] only) is the value.
-	// It is zero for every other kind; a boolean is in Value.
+	// Number (version 4, [SetProperty] only) is the value of a [ValueNumber]
+	// change and 1 or 0 for a [ValueBool] one; it is zero for every other kind.
+	// Value always holds the text form, so a sink that ignores the typed
+	// members sets the same value. Number may be NaN, and a NaN is not equal to
+	// itself, so a Change holding one is not == to its copy: compare
+	// [FormatNumber] of the numbers instead.
 	Number float64
+}
+
+// MinVersion is the lowest protocol version that can express c: [VersionTyped]
+// for a [SetProperty] with a [ValueKind] other than [ValueNone], otherwise the
+// version of its [Kind]. A producer stamps a set with the highest MinVersion of
+// its changes ([ChangeSet.MinVersion]).
+func (c Change) MinVersion() int {
+	if c.Kind == SetProperty && c.ValueKind != ValueNone {
+		return VersionTyped
+	}
+	return c.Kind.MinVersion()
+}
+
+// CheckValue reports whether the typed members of c agree with each other: a
+// known [ValueKind]; for [ValueNumber] a Value equal to [FormatNumber] of
+// Number; for [ValueBool] a Value of "true" or "false" and the matching Number
+// (1 or 0); for [ValueNull] the Value "null"; for [ValueText] a Number of 0.
+// It returns nil for every change that is not a [SetProperty] with a ValueKind.
+// The constructors build changes that pass; the decoders and
+// the reference document's Apply apply the same check, because two sinks reading one
+// change must get one value.
+func (c Change) CheckValue() error {
+	if c.Kind != SetProperty || c.ValueKind == ValueNone {
+		return nil
+	}
+	switch c.ValueKind {
+	case ValueNull:
+		if c.Value != "null" || c.Number != 0 {
+			return errors.New(`a null value carries the text "null" and Number 0`)
+		}
+	case ValueText:
+		if c.Number != 0 {
+			return errors.New("a text value carries Number 0")
+		}
+	case ValueBool:
+		if (c.Value != "true" || c.Number != 1) && (c.Value != "false" || c.Number != 0) {
+			return errors.New(`a boolean value is "true" with Number 1 or "false" with Number 0`)
+		}
+	case ValueNumber:
+		if c.Value != FormatNumber(c.Number) {
+			return errors.New("a number value carries the text form of Number")
+		}
+	default:
+		return fmt.Errorf("unknown value kind %d", uint8(c.ValueKind))
+	}
+	return nil
 }
 
 // Behavior returns Other as a typed scroll behavior, for the scroll kinds. The
@@ -278,6 +334,46 @@ type ChangeSet struct {
 	Version  int    // protocol version of the set, 1 to [MaxVersion]
 	Sequence uint64 // 1, 2, 3, ... per producer
 	Changes  []Change
+}
+
+// MinVersion is the lowest protocol version that can express every change of
+// cs, 1 for an empty set. A producer that builds sets by hand stamps
+// ChangeSet{Version: changes.MinVersion()}, as the oneui Context does, so a sink
+// of an older version keeps working until a set needs more.
+func (cs ChangeSet) MinVersion() int {
+	v := 1
+	for i := range cs.Changes {
+		v = max(v, cs.Changes[i].MinVersion())
+	}
+	return v
+}
+
+// Check reports what the encoders would not carry faithfully: a version
+// outside 1 to [MaxVersion], a change that needs a newer version than the set
+// has (a typed [SetProperty] in a set below [VersionTyped]; the encoders leave
+// its typed members out, so a sink would set text), and a typed change whose
+// members disagree ([Change.CheckValue]). The error wraps [ErrChangeSet]. The
+// Append methods cannot return an error, so a producer that builds sets by
+// hand calls Check; [ChangeSet.MarshalJSON] does for a typed change.
+func (cs ChangeSet) Check() error {
+	if cs.Version < 1 || cs.Version > MaxVersion {
+		return &Error{Sequence: cs.Sequence, Index: -1, Msg: fmt.Sprintf("version %d is not 1 to %d", cs.Version, MaxVersion)}
+	}
+	return cs.checkTyped()
+}
+
+// checkTyped is the part of [ChangeSet.Check] about typed property values.
+func (cs ChangeSet) checkTyped() error {
+	for i := range cs.Changes {
+		c := &cs.Changes[i]
+		if c.MinVersion() > cs.Version {
+			return &Error{Sequence: cs.Sequence, Index: i, Kind: c.Kind, Msg: fmt.Sprintf("needs version %d, the set is version %d", c.MinVersion(), cs.Version)}
+		}
+		if err := c.CheckValue(); err != nil {
+			return &Error{Sequence: cs.Sequence, Index: i, Kind: c.Kind, Msg: err.Error()}
+		}
+	}
+	return nil
 }
 
 // Sink is a document that applies change sets. Apply must not retain the

@@ -111,9 +111,9 @@ func NewScrollBy(node NodeID, dx, dy string, b ScrollBehavior) Change {
 }
 
 // NewSetPropertyNull returns a [SetProperty] change that sets the property to
-// null (version 4; put it in a set of [VersionTyped]).
+// null (version 4: its set has [Change.MinVersion] [VersionTyped]); Value is the text "null".
 func NewSetPropertyNull(node NodeID, name string) Change {
-	return Change{Kind: SetProperty, Node: node, Name: name, ValueKind: ValueNull}
+	return Change{Kind: SetProperty, Node: node, Name: name, Value: "null", ValueKind: ValueNull}
 }
 
 // NewSetPropertyText returns a [SetProperty] change that sets the property to a
@@ -125,11 +125,10 @@ func NewSetPropertyText(node NodeID, name, value string) Change {
 // NewSetPropertyBool returns a [SetProperty] change that sets the property to a
 // boolean (version 4).
 func NewSetPropertyBool(node NodeID, name string, value bool) Change {
-	v := "false"
 	if value {
-		v = "true"
+		return Change{Kind: SetProperty, Node: node, Name: name, Value: "true", ValueKind: ValueBool, Number: 1}
 	}
-	return Change{Kind: SetProperty, Node: node, Name: name, Value: v, ValueKind: ValueBoolean}
+	return Change{Kind: SetProperty, Node: node, Name: name, Value: "false", ValueKind: ValueBool}
 }
 
 // NewSetPropertyNumber returns a [SetProperty] change that sets the property to

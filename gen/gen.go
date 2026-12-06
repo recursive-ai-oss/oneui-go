@@ -49,8 +49,10 @@ const GeneratedMark = compiler.GeneratedMark
 // found problems in the templates or stylesheets. Test for it with errors.Is.
 var ErrDiagnostics = errors.New("oneui: the templates have errors")
 
-// Diagnostic is one problem found in a source file. It is an error; its text
-// is file:line:col: ID: message, the form editors and compilers parse.
+// Diagnostic is one problem found in a source file. It is an error value (its
+// text is file:line:col: ID: message, the form editors and compilers parse),
+// and a diagnostic of [Result.Warnings] has Warning set: it does not stop
+// generation, but it still names something to fix.
 type Diagnostic struct {
 	// ID is the stable identifier, OUI0001 and up. The set only grows. It is
 	// empty for a Go syntax error in a source file.
@@ -62,16 +64,22 @@ type Diagnostic struct {
 	Line, Col int
 	// Msg says what is wrong and what to do about it.
 	Msg string
+	// Warning is true for a diagnostic that does not stop generation (it is
+	// in [Result.Warnings], not [Result.Diagnostics]). A tool that prints
+	// both lists can tell them apart by it.
+	Warning bool
 }
 
 // Error implements error. It has a value receiver, so both a Diagnostic and a
 // *Diagnostic are errors.
-func (d Diagnostic) Error() string { return compiler.Diagnostic(d).Error() }
+func (d Diagnostic) Error() string {
+	return compiler.Diagnostic{ID: d.ID, File: d.File, Line: d.Line, Col: d.Col, Msg: d.Msg}.Error()
+}
 
-func fromCompiler(ds []compiler.Diagnostic) []Diagnostic {
+func fromCompiler(ds []compiler.Diagnostic, warning bool) []Diagnostic {
 	out := make([]Diagnostic, len(ds))
 	for i, d := range ds {
-		out[i] = Diagnostic(d)
+		out[i] = Diagnostic{ID: d.ID, File: d.File, Line: d.Line, Col: d.Col, Msg: d.Msg, Warning: warning}
 	}
 	return out
 }
@@ -110,8 +118,10 @@ type Result struct {
 	// When there is any, Files is empty.
 	Diagnostics []Diagnostic
 	// Warnings lists the problems that do not stop generation (OUI0084, a slot
-	// a typed element does not declare), sorted like Diagnostics. Files is
-	// written when there are only warnings.
+	// a typed element does not declare), sorted like Diagnostics, each with
+	// [Diagnostic.Warning] set. Files is written when there are only warnings.
+	// [Result.HasErrors] and [Result.Err] ignore them, so a caller that
+	// reports problems must print Warnings too, as `oneui generate` does.
 	Warnings []Diagnostic
 	// Files maps the generated file names (relative to Input.Dir) to their contents.
 	Files map[string][]byte
@@ -145,11 +155,11 @@ func Generate(in Input) (*Result, error) {
 	if err != nil {
 		var d *compiler.Diagnostic
 		if errors.As(err, &d) {
-			return nil, (*Diagnostic)(d)
+			return nil, &Diagnostic{ID: d.ID, File: d.File, Line: d.Line, Col: d.Col, Msg: d.Msg}
 		}
 		return nil, err
 	}
-	return &Result{Diagnostics: fromCompiler(r.Diagnostics), Warnings: fromCompiler(r.Warnings), Files: r.Files}, nil
+	return &Result{Diagnostics: fromCompiler(r.Diagnostics, false), Warnings: fromCompiler(r.Warnings, true), Files: r.Files}, nil
 }
 
 func toCompiler(in Input) compiler.Input {

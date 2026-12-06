@@ -36,6 +36,11 @@ func (e *DecodeError) Unwrap() error { return ErrMalformed }
 // Zero ids are omitted. Name and Value are written when the kind uses them
 // (so SetText with an empty Value writes "value":""), and for the scroll kinds
 // only when non-empty. The output is deterministic.
+//
+// The typed members of a [SetProperty] ("valueKind" and "number") are written
+// only in a set of at least [VersionTyped], as the binary form does, so both
+// encodings of a set mean the same; [ChangeSet.Check] reports a set where that
+// leaves a typed change out.
 func (cs ChangeSet) AppendJSON(dst []byte) []byte {
 	dst = append(dst, `{"version":`...)
 	dst = strconv.AppendInt(dst, int64(cs.Version), 10)
@@ -46,13 +51,21 @@ func (cs ChangeSet) AppendJSON(dst []byte) []byte {
 		if i > 0 {
 			dst = append(dst, ',')
 		}
-		dst = cs.Changes[i].AppendJSON(dst)
+		dst = cs.Changes[i].appendJSON(dst, cs.Version >= VersionTyped)
 	}
 	return append(dst, ']', '}')
 }
 
-// MarshalJSON implements json.Marshaler with [ChangeSet.AppendJSON].
-func (cs ChangeSet) MarshalJSON() ([]byte, error) { return cs.AppendJSON(nil), nil }
+// MarshalJSON implements json.Marshaler with [ChangeSet.AppendJSON]. It
+// returns an error wrapping [ErrChangeSet] for a typed change the set's version
+// cannot carry, or one whose members disagree ([Change.CheckValue]), instead of
+// writing a set that means something else.
+func (cs ChangeSet) MarshalJSON() ([]byte, error) {
+	if err := cs.checkTyped(); err != nil {
+		return nil, err
+	}
+	return cs.AppendJSON(nil), nil
+}
 
 // UnmarshalJSON implements json.Unmarshaler with the default [Limits].
 func (cs *ChangeSet) UnmarshalJSON(data []byte) error {
@@ -64,8 +77,11 @@ func (cs *ChangeSet) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// AppendJSON appends the JSON object for c (see [ChangeSet.AppendJSON]).
-func (c Change) AppendJSON(dst []byte) []byte {
+// AppendJSON appends the JSON object for c (see [ChangeSet.AppendJSON]),
+// including the typed members of a [SetProperty] that has them.
+func (c Change) AppendJSON(dst []byte) []byte { return c.appendJSON(dst, true) }
+
+func (c Change) appendJSON(dst []byte, typed bool) []byte {
 	dst = append(dst, `{"kind":`...)
 	dst = appendJSONString(dst, c.Kind.String())
 	f := uint8(0)
@@ -91,14 +107,19 @@ func (c Change) AppendJSON(dst []byte) []byte {
 	}
 	if f&fValue != 0 && (c.Value != "" || !scroll) {
 		dst = append(dst, `,"value":`...)
-		dst = appendJSONString(dst, c.Value)
+		dst = appendJSONString(dst, c.canonicalValue(typed))
 	}
-	if c.Kind == SetProperty && c.ValueKind != ValueNone {
+	if typed && c.Kind == SetProperty && c.ValueKind != ValueNone {
 		dst = append(dst, `,"valueKind":`...)
 		dst = appendJSONString(dst, c.ValueKind.String())
-		if c.ValueKind == ValueNumber {
+		switch c.ValueKind {
+		case ValueNumber:
 			dst = append(dst, `,"number":`...)
 			dst = appendJSONNumber(dst, c.Number)
+		case ValueBool:
+			// The public protocol document gives a boolean Number 1 or 0.
+			dst = append(dst, `,"number":`...)
+			dst = appendJSONNumber(dst, boolNumber(c.Value))
 		}
 	}
 	return append(dst, '}')
@@ -236,7 +257,8 @@ func DecodeJSON(data []byte, lim Limits) (ChangeSet, error) {
 	return cs, nil
 }
 
-// jsonTyped reads the version 4 fields of a SetProperty.
+// jsonTyped reads the version 4 fields of a SetProperty and settles the
+// members the kind derives, so Value and Number never disagree.
 func jsonTyped(c *Change, jc *jsonChange, version, i int) error {
 	if c.Kind != SetProperty {
 		return &DecodeError{-1, fmt.Sprintf("change %d: valueKind and number belong to SetProperty", i)}
@@ -253,17 +275,69 @@ func jsonTyped(c *Change, jc *jsonChange, version, i int) error {
 		kind = k
 	}
 	c.ValueKind = kind
+	var num float64
 	if jc.Number != nil {
-		if kind != ValueNumber {
-			return &DecodeError{-1, fmt.Sprintf("change %d: number needs valueKind Number", i)}
+		if kind != ValueNumber && kind != ValueBool {
+			return &DecodeError{-1, fmt.Sprintf("change %d: number needs valueKind Number or Boolean", i)}
 		}
 		f, err := parseJSONNumber(jc.Number)
 		if err != nil {
 			return &DecodeError{-1, fmt.Sprintf("change %d: %v", i, err)}
 		}
-		c.Number = f
+		num = f
+	}
+	return settle(c, num, jc.Number != nil, i)
+}
+
+// settle derives what a kind derives and rejects what disagrees: a number's
+// Value is its text form, a boolean's Number follows its Value, and a null's
+// Value is "null". hasNum says the wire carried a number.
+func settle(c *Change, num float64, hasNum bool, i int) error {
+	switch c.ValueKind {
+	case ValueNumber:
+		if !hasNum {
+			return &DecodeError{-1, fmt.Sprintf("change %d: valueKind Number needs number", i)}
+		}
+		c.Number = num
+		c.Value = FormatNumber(num)
+	case ValueBool:
+		if c.Value != "true" && c.Value != "false" {
+			return &DecodeError{-1, fmt.Sprintf("change %d: a Boolean value is true or false", i)}
+		}
+		c.Number = boolNumber(c.Value)
+		if hasNum && num != c.Number {
+			return &DecodeError{-1, fmt.Sprintf("change %d: number %s does not match value %s", i, FormatNumber(num), c.Value)}
+		}
+	case ValueNull:
+		if c.Value != "" && c.Value != "null" {
+			return &DecodeError{-1, fmt.Sprintf("change %d: a Null value is the text null", i)}
+		}
+		c.Value = "null"
 	}
 	return nil
+}
+
+func boolNumber(v string) float64 {
+	if v == "true" {
+		return 1
+	}
+	return 0
+}
+
+// canonicalValue is the Value an encoder writes: the text form the typed
+// members derive, so a sink that ignores them sets the same value. Below
+// version 4 only a ValueNone value exists, so Value is written as it is.
+func (c Change) canonicalValue(typed bool) string {
+	if !typed || c.Kind != SetProperty {
+		return c.Value
+	}
+	switch c.ValueKind {
+	case ValueNull:
+		return "null"
+	case ValueNumber:
+		return FormatNumber(c.Number)
+	}
+	return c.Value
 }
 
 // ParseValueKind is the inverse of [ValueKind.String].
@@ -346,8 +420,9 @@ func (cs ChangeSet) AppendBinary(dst []byte) []byte {
 			dst = append(dst, c.Name...)
 		}
 		if f&fValue != 0 {
-			dst = binary.AppendUvarint(dst, uint64(len(c.Value)))
-			dst = append(dst, c.Value...)
+			v := c.canonicalValue(cs.Version >= VersionTyped)
+			dst = binary.AppendUvarint(dst, uint64(len(v)))
+			dst = append(dst, v...)
 		}
 		if c.Kind == SetProperty && cs.Version >= VersionTyped {
 			// Version 4 appends the value's type, and a number's eight bytes.
@@ -401,23 +476,28 @@ func (r *reader) str(max int) (string, error) {
 }
 
 // typed reads the version 4 tail of a SetProperty: the value kind and, for a
-// number, its eight bytes.
+// number, its eight bytes; then it settles the derived members like jsonTyped.
 func (r *reader) typed(c *Change) error {
 	if r.off >= len(r.b) {
 		return &DecodeError{r.off, "truncated"}
 	}
+	at := r.off
 	k := ValueKind(r.b[r.off])
 	if !k.Valid() {
 		return &DecodeError{r.off, "unknown value kind"}
 	}
 	r.off++
 	c.ValueKind = k
+	var num float64
 	if k == ValueNumber {
 		if len(r.b)-r.off < 8 {
 			return &DecodeError{r.off, "truncated"}
 		}
-		c.Number = math.Float64frombits(binary.LittleEndian.Uint64(r.b[r.off:]))
+		num = math.Float64frombits(binary.LittleEndian.Uint64(r.b[r.off:]))
 		r.off += 8
+	}
+	if err := settle(c, num, k == ValueNumber, 0); err != nil {
+		return &DecodeError{at, "inconsistent typed value"}
 	}
 	c.Kind = SetProperty
 	*c = c.normalized()
@@ -529,11 +609,8 @@ func (c Change) normalized() Change {
 	}
 	if c.Kind != SetProperty {
 		c.ValueKind, c.Number = ValueNone, 0
-	} else if c.ValueKind != ValueNumber {
+	} else if c.ValueKind != ValueNumber && c.ValueKind != ValueBool {
 		c.Number = 0
-	}
-	if c.Kind == SetProperty && c.ValueKind == ValueNull {
-		c.Value = ""
 	}
 	return c
 }

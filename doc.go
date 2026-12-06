@@ -122,12 +122,14 @@
 // host can map the node to the element it made, and it asks once per element.
 // The host returns the same *PlayerProxy for the same node and calls Raise on
 // its signals when the element raises the events. A template that needs a
-// proxy and finds no host makes [Context.Mount] return [ErrNoProxyHost].
+// proxy and finds no host makes [Context.Mount] return a [*MountError] that wraps
+// [ErrNoProxyHost]; the component is mounted anyway.
 //
 // # Errors
 //
 // Errors are values. Everything that goes wrong at the wrong time wraps
-// [ErrInvalidOperation]; test with errors.Is. A problem with no caller to
+// [ErrInvalidOperation], and a value the caller passed that cannot be accepted
+// wraps [ErrInvalidArgument]; test with errors.Is. A problem with no caller to
 // return to (a sink refusing a set, an event for a node with no listener) goes
 // to the [WithErrorHandler] function and is remembered for [Context.Err].
 //
