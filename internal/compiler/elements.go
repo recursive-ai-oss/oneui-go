@@ -773,7 +773,7 @@ func (k *checker) componentTag(el *template.Element) Item {
 			continue
 		}
 		seen[a.Name] = true
-		if p := k.childParam(f, a); p != nil {
+		if p := k.childParam(c, f, a); p != nil {
 			ch.Params = append(ch.Params, p)
 		}
 	}
@@ -833,7 +833,7 @@ func contains(l []string, s string) bool {
 	return false
 }
 
-func (k *checker) childParam(f *Field, a *template.Attr) *ChildParam {
+func (k *checker) childParam(child *Component, f *Field, a *template.Attr) *ChildParam {
 	p := &ChildParam{Field: f}
 	if !a.HasValue {
 		if f.Type.Kind == KBool {
@@ -854,8 +854,14 @@ func (k *checker) childParam(f *Field, a *template.Attr) *ChildParam {
 		if bad(x.Type) {
 			return nil
 		}
-		if !assignable(f.Type, x.Type) {
-			k.typeErrAt(x, "OUI0032", "parameter %s is a %s, not %s", f.Name, f.Type, x.Type)
+		// The parameter's type is written in the child's package; the value's type is seen from this
+		// one. Bring the parameter's struct types into this package's view so one type has one identity.
+		want := f.Type
+		if child != nil && child.Pkg != nil && k.comp.Pkg != nil && child.Pkg != k.comp.Pkg {
+			want = k.comp.Pkg.qualify(want, child.Pkg)
+		}
+		if !assignable(want, x.Type) {
+			k.typeErrAt(x, "OUI0032", "parameter %s is a %s, not %s", f.Name, want, x.Type)
 			return nil
 		}
 		p.Expr = x
