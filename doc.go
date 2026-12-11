@@ -1,6 +1,9 @@
-// Package oneui is the component runtime: it mounts components, tracks their
-// state, routes events, runs timers and writes every mutation to a document as
-// a stream of change sets ([recursiveai.org/go/oneui/changeset]).
+// Package oneui makes components for Go from an HTML template and a struct. The
+// oneui generate tool compiles a template into plain Go that rewrites only the
+// nodes bound to the state that changed, and this package is the runtime that
+// mounts components, tracks their state, routes events, runs timers and writes
+// every mutation as a stream of change sets ([recursiveai.org/go/oneui/changeset])
+// that the browser, a test or any other backend can apply.
 //
 // # The first minutes
 //
