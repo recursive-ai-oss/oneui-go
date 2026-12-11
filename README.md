@@ -14,13 +14,23 @@ HTML takes 28 microseconds, about 19 times faster than templ.
 `main.go`:
 
 ```go
+package main
+
 //go:generate go run recursiveai.org/go/oneui/cmd/oneui generate
+
+import (
+	"os"
+
+	"recursiveai.org/go/oneui"
+)
 
 type Hello struct {
 	oneui.Base
 	Count int `oneui:"state"`
 }
 
+// SetCount is generated from the `oneui:"state"` tag: it stores the value and
+// updates only the nodes that show Count.
 func (h *Hello) Increment() { h.SetCount(h.Count + 1) }
 
 func main() {
@@ -34,6 +44,8 @@ func main() {
 go get recursiveai.org/go/oneui@latest
 go generate ./... && go run .
 ```
+
+The same component is the tested [`examples/hello`](examples/hello). Go 1.24 or newer.
 
 ## Why oneui
 
