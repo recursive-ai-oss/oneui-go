@@ -1,5 +1,7 @@
 # oneui
 
+[Website](https://recursiveai.org/oneui/) · [Docs](https://recursiveai.org/oneui/go/docs/) · [Cookbook](https://recursiveai.org/oneui/go/cookbook/)
+
 **Components for Go from an HTML template and a struct, compiled to code that updates only what changed.** `oneui generate`
 turns a template into plain Go that rewrites just the nodes bound to the state you changed, and emits the result as a stream
 of change sets any backend can apply: the browser (`GOOS=js GOARCH=wasm`), a test, a native UI. Rendering a 1,000-row list to
