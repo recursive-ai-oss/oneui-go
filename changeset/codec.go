@@ -107,12 +107,14 @@ func (c Change) appendJSON(dst []byte, typed bool) []byte {
 		dst = append(dst, `,"before":`...)
 		dst = strconv.AppendUint(dst, uint64(c.Before), 10)
 	}
+	// The scroll and popover kinds leave out an empty member, and CloseDialog
+	// writes its value only when it has one.
 	scroll := c.Kind >= ScrollIntoView && c.Kind < kindCount
 	if f&fName != 0 && (c.Name != "" || !scroll) {
 		dst = append(dst, `,"name":`...)
 		dst = appendJSONString(dst, c.Name)
 	}
-	if f&fValue != 0 && (c.Value != "" || !scroll) {
+	if f&fValue != 0 && (c.Value != "" || !scroll || c.Kind == CloseDialog && c.ValueKind == ValueText) {
 		dst = append(dst, `,"value":`...)
 		dst = appendJSONString(dst, c.canonicalValue(typed))
 	}
@@ -261,6 +263,9 @@ func DecodeJSON(data []byte, lim Limits) (ChangeSet, error) {
 				return ChangeSet{}, &DecodeError{-1, fmt.Sprintf("change %d: value longer than the limit", i)}
 			}
 			c.Value = *jc.Value
+			if k == CloseDialog {
+				c.ValueKind = ValueText
+			}
 		}
 		if jc.ValueKind != nil || jc.Number != nil {
 			if err := jsonTyped(&c, &jc, cs.Version, i); err != nil {
@@ -396,8 +401,8 @@ func truncate(s string) string {
 }
 
 func checkVersion(v int) error {
-	if v < 1 || v > MaxVersion {
-		return &DecodeError{-1, fmt.Sprintf("version %d is not 1 to %d", v, MaxVersion)}
+	if v < 1 || v > latest {
+		return &DecodeError{-1, fmt.Sprintf("version %d is not 1 to %d", v, latest)}
 	}
 	return nil
 }
@@ -438,6 +443,10 @@ func (cs ChangeSet) AppendBinary(dst []byte) []byte {
 			v := c.canonicalValue(cs.Version >= VersionTyped)
 			dst = binary.AppendUvarint(dst, uint64(len(v)))
 			dst = append(dst, v...)
+		}
+		if c.Kind == CloseDialog {
+			// Whether there is a return value: an empty one is a value too.
+			dst = append(dst, byte(c.ValueKind))
 		}
 		if c.Kind == SetProperty && cs.Version >= VersionTyped {
 			// Version 4 appends the value's type, and a number's eight bytes.
@@ -532,8 +541,8 @@ func DecodeBinary(data []byte, lim Limits) (ChangeSet, error) {
 	if err != nil {
 		return ChangeSet{}, err
 	}
-	if ver < 1 || ver > MaxVersion {
-		return ChangeSet{}, &DecodeError{0, fmt.Sprintf("version %d is not 1 to %d", ver, MaxVersion)}
+	if ver < 1 || ver > latest {
+		return ChangeSet{}, &DecodeError{0, fmt.Sprintf("version %d is not 1 to %d", ver, latest)}
 	}
 	seq, err := r.uvarint()
 	if err != nil {
@@ -593,6 +602,16 @@ func DecodeBinary(data []byte, lim Limits) (ChangeSet, error) {
 				return ChangeSet{}, err
 			}
 		}
+		if k == CloseDialog {
+			if r.off >= len(data) || data[r.off] != byte(ValueNone) && data[r.off] != byte(ValueText) {
+				return ChangeSet{}, &DecodeError{r.off, "a dialog return value is marked None or Text"}
+			}
+			c.ValueKind = ValueKind(data[r.off])
+			r.off++
+			if c.CheckValue() != nil {
+				return ChangeSet{}, &DecodeError{kat, "a return value on a dialog marked as having none"}
+			}
+		}
 		if k == SetProperty && cs.Version >= VersionTyped {
 			if err := r.typed(&c); err != nil {
 				return ChangeSet{}, err
@@ -625,9 +644,12 @@ func (c Change) normalized() Change {
 	if f&fValue == 0 {
 		c.Value = ""
 	}
-	if c.Kind != SetProperty {
+	switch {
+	case c.Kind == CloseDialog:
+		c.Number = 0
+	case c.Kind != SetProperty:
 		c.ValueKind, c.Number = ValueNone, 0
-	} else if c.ValueKind != ValueNumber && c.ValueKind != ValueBool {
+	case c.ValueKind != ValueNumber && c.ValueKind != ValueBool:
 		c.Number = 0
 	}
 	return c

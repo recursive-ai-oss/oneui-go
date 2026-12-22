@@ -43,11 +43,19 @@ func (d *Document) IsFocusable(n *Node) bool {
 	if n == nil || n.tag == "" || n.id == changeset.Root || !d.attached(n) {
 		return false
 	}
+	if n.isDialog() {
+		_, open := n.attrs.get("open")
+		if open && !d.inertNode(n) && !hiddenOrNone(n) {
+			if _, ok := tabindex(n); ok {
+				return true
+			}
+		}
+	}
 	if n.ns != "" {
 		_, ok := tabindex(n)
-		return ok && !inert(n) && !hiddenOrNone(n)
+		return ok && !d.inertNode(n) && !hiddenOrNone(n)
 	}
-	if hiddenOrNone(n) || inert(n) || isDisabled(n) {
+	if hiddenOrNone(n) || d.inertNode(n) || isDisabled(n) {
 		return false
 	}
 	if _, ok := tabindex(n); ok {
@@ -203,7 +211,7 @@ func (d *Document) Blur(selector string) error {
 
 func (d *Document) emit(n *Node, ev changeset.Event) {
 	ev.Target = n.id
-	d.events = append(d.events, queued{n, ev})
+	d.events = append(d.events, queued{node: n, ev: ev})
 }
 
 // batcher is what a dispatcher with batches offers; a component context does (Context.Batch).
@@ -232,7 +240,11 @@ func (d *Document) flushEvents() {
 		for len(d.events) > 0 {
 			q := d.events[0]
 			d.events = d.events[1:]
-			d.deliver(q.node, q.ev)
+			if q.path != nil {
+				d.deliverRemoved(q.path, q.ev)
+			} else {
+				d.deliver(q.node, q.ev)
+			}
 		}
 	})
 }
@@ -293,6 +305,38 @@ func (d *Document) Dispatch(selector string, ev changeset.Event) (prevented bool
 
 // Dispatch is [Document.Dispatch] for a node already in hand.
 func (n *Node) Dispatch(ev changeset.Event) (prevented bool) { return n.doc.fire(n, ev) }
+
+// focusRemoved queues blur and focusout for the focused element a, which is
+// about to be removed with its ancestors up to the removed node.
+func (d *Document) focusRemoved(a *Node) {
+	var path []*Node
+	for x := a; x != nil && x.id != changeset.Root; x = x.parent {
+		path = append(path, x)
+	}
+	for _, t := range []string{"blur", "focusout"} {
+		d.events = append(d.events, queued{node: a, ev: changeset.Event{Type: t, Target: a.id}, path: path})
+	}
+}
+
+// deliverRemoved is deliver along a path taken before the nodes left the tree.
+func (d *Document) deliverRemoved(path []*Node, ev changeset.Event) {
+	if d.dispatcher == nil {
+		return
+	}
+	for _, x := range path {
+		if x.Listens(ev.Type) {
+			ev.CurrentTarget = x.id
+			d.dispatcher.Dispatch(x.id, &ev)
+		}
+		if !ev.Bubbles() || ev.PropagationStopped() {
+			return
+		}
+	}
+	d.global(changeset.DocumentNode, &ev)
+	if !ev.PropagationStopped() {
+		d.global(changeset.WindowNode, &ev)
+	}
+}
 
 // Click does what a click on the first element matching selector does in a
 // browser, minus pointer geometry: the nearest focusable ancestor-or-self
@@ -478,8 +522,16 @@ func (d *Document) Input(selector, value string, change bool) error {
 // Input is [Document.Input] for a node already in hand.
 func (n *Node) Input(value string, change bool) {
 	d := n.doc
-	n.props.set("value", value)
-	d.fire(n, changeset.Event{Type: "input", Value: value})
+	typed, data := "insertReplacementText", value
+	switch old := d.valueOf(n); {
+	case strings.HasPrefix(value, old):
+		typed, data = "insertText", value[len(old):]
+	case strings.HasPrefix(old, value):
+		typed, data = "deleteContentBackward", ""
+	}
+	if !d.edit(n, value, typed, data, nil) {
+		return
+	}
 	if change {
 		d.fire(n, changeset.Event{Type: "change", Value: value})
 	}

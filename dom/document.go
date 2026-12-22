@@ -41,6 +41,10 @@ type Document struct {
 
 	selCache map[string]*Selector
 
+	fullscreen, pip *Node
+	modals          []modalEntry // open modal dialogs, the topmost last
+	popovers        []*Node      // showing popovers, in the order shown
+
 	maxCommits int
 }
 
@@ -49,6 +53,9 @@ type sheet struct{ key, css string }
 type queued struct {
 	node *Node
 	ev   changeset.Event
+	// path, when set, is the way of an event at a node that has been
+	// removed: the nodes it was under, itself first.
+	path []*Node
 }
 
 // Option configures [New].
@@ -133,7 +140,7 @@ func (d *Document) get(cs changeset.ChangeSet, i int, id changeset.NodeID) (*Nod
 	return n, nil
 }
 
-// Apply applies a change set. It checks the protocol: the version is 1 to 3,
+// Apply applies a change set. It checks the protocol: the version is 1 to 6,
 // the sequence is the one after the last applied, created ids increase and are
 // never reused, nodes named exist, Insert takes a detached node and Move an
 // attached one, there are no cycles, and text nodes have no children. On a
@@ -144,8 +151,8 @@ func (d *Document) get(cs changeset.ChangeSet, i int, id changeset.NodeID) (*Nod
 // Events the set causes (focus moves) are delivered to the dispatcher after
 // the set has been applied, before Apply returns.
 func (d *Document) Apply(cs changeset.ChangeSet) error {
-	if cs.Version < 1 || cs.Version > changeset.MaxVersion {
-		return d.fail(cs, -1, "version %d is not 1 to %d", cs.Version, changeset.MaxVersion)
+	if cs.Version < 1 || cs.Version > changeset.VersionTopLayer {
+		return d.fail(cs, -1, "version %d is not 1 to %d", cs.Version, changeset.VersionTopLayer)
 	}
 	if cs.Sequence != d.seq+1 {
 		return d.fail(cs, -1, "sequence %d, expected %d", cs.Sequence, d.seq+1)
@@ -167,7 +174,11 @@ func (d *Document) Apply(cs changeset.ChangeSet) error {
 	}
 	if err == nil {
 		for _, n := range focus {
-			d.focusNode(n)
+			if n.isDialog() {
+				d.dialogFocus(n)
+			} else {
+				d.focusNode(n)
+			}
 		}
 	}
 	d.flushEvents()
@@ -221,6 +232,9 @@ func (d *Document) applyOne(cs changeset.ChangeSet, i int, focus *[]*Node) error
 		if n == d.root {
 			return d.fail(cs, i, "the root container cannot be removed")
 		}
+		if a := d.active; a != nil && n.Contains(a) && d.attached(n) {
+			d.focusRemoved(a)
+		}
 		if n.parent != nil {
 			d.detach(n)
 		}
@@ -258,6 +272,38 @@ func (d *Document) applyOne(cs changeset.ChangeSet, i int, focus *[]*Node) error
 			return err
 		}
 		d.scroll(n, c)
+	case changeset.ShowModal, changeset.ShowDialog, changeset.CloseDialog, changeset.ShowPopover,
+		changeset.HidePopover, changeset.TogglePopover, changeset.RequestFullscreen:
+		n, err := d.get(cs, i, c.Node)
+		if err != nil {
+			return err
+		}
+		if n.tag == "" {
+			return d.fail(cs, i, "node %d is not an element", c.Node)
+		}
+		switch c.Kind {
+		case changeset.ShowModal, changeset.ShowDialog:
+			d.openDialog(n, c.Kind == changeset.ShowModal, focus)
+		case changeset.CloseDialog:
+			if err := c.CheckValue(); err != nil {
+				return d.fail(cs, i, "%v", err)
+			}
+			d.closeDialog(n, c)
+		case changeset.ShowPopover:
+			d.setPopover(n, true)
+		case changeset.HidePopover:
+			d.setPopover(n, false)
+		case changeset.TogglePopover:
+			open := !n.popoverOpen
+			if c.Value != "" {
+				open = c.Value == "true"
+			}
+			d.setPopover(n, open)
+		default:
+			d.requestFullscreen(n)
+		}
+	case changeset.ExitFullscreen:
+		d.exitFullscreen()
 	default:
 		return d.fail(cs, i, "unknown kind %d", c.Kind)
 	}
@@ -316,6 +362,9 @@ func (d *Document) insert(cs changeset.ChangeSet, i int, c changeset.Change) err
 }
 
 func (d *Document) write(cs changeset.ChangeSet, i int, n *Node, c changeset.Change) error {
+	if c.Kind == changeset.SetAttribute || c.Kind == changeset.RemoveAttribute {
+		defer d.attributeChanged(n, c.Name, popoverState(n))
+	}
 	switch c.Kind {
 	case changeset.SetAttribute:
 		if c.Name == "class" {
@@ -379,8 +428,9 @@ func (d *Document) drop(n *Node) {
 		stack = stack[:len(stack)-1]
 		stack = append(stack, x.children...)
 		if d.active == x {
-			d.active = nil // removing the focused element raises no event
+			d.active = nil
 		}
+		d.forget(x)
 		d.nodes.del(x.id)
 	}
 }

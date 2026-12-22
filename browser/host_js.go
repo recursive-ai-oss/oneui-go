@@ -15,14 +15,32 @@ import (
 // is not a DOM node, or the script cannot be installed.
 var ErrNoDOM = errors.New("browser: no DOM element to attach to")
 
-// Install makes sure the page has the bundled script ([Glue]). It does nothing
-// when globalThis.oneuiBrowser is already defined, for instance by a script tag
-// loading oneui-browser.js. Otherwise it evaluates [Glue] with the Function
+// ErrScript is returned when the page has already loaded oneui-browser.js of an
+// older release, which this program cannot drive.
+var ErrScript = errors.New("browser: the page's oneui-browser.js is from an older release of oneui")
+
+// checkScript reports whether the script the page holds is one this program
+// can drive. A newer one is: it keeps what an older program calls.
+func checkScript(g js.Value) error {
+	v := 0
+	if x := g.Get("version"); x.Type() == js.TypeNumber {
+		v = x.Int()
+	}
+	if v < scriptVersion {
+		return fmt.Errorf("%w: it has script version %d and this program needs %d; serve the oneui-browser.js of the release the program is built with (see browser.Glue)", ErrScript, v, scriptVersion)
+	}
+	return nil
+}
+
+// Install makes sure the page has the bundled script ([Glue]). When
+// globalThis.oneuiBrowser is already defined, for instance by a script tag
+// loading oneui-browser.js, it only checks that the script is not older than the
+// program ([ErrScript]). Otherwise it evaluates [Glue] with the Function
 // constructor, which a content security policy without 'unsafe-eval' refuses;
 // the error then says so.
 func Install() (err error) {
 	if g := js.Global().Get("oneuiBrowser"); g.Truthy() {
-		return nil
+		return checkScript(g)
 	}
 	defer func() {
 		// syscall/js reports a JavaScript exception as a panic of type js.Error; here that is the
@@ -86,11 +104,21 @@ type Host struct {
 	diag   func(error)
 	buf    []byte
 	closed bool
+
+	// canvases holds, for each canvas a program has drawn on, what it keeps
+	// with the element (see CanvasElement).
+	canvases map[changeset.NodeID]*any
+	// reading counts the event callbacks that are running: a file's content
+	// cannot arrive while one is.
+	reading int
 }
 
 var (
-	_ changeset.Sink    = (*Host)(nil)
-	_ changeset.Queries = (*Host)(nil)
+	_ changeset.Sink          = (*Host)(nil)
+	_ changeset.Queries       = (*Host)(nil)
+	_ changeset.ElementStates = (*Host)(nil)
+	_ changeset.MediaHost     = (*Host)(nil)
+	_ oneui.ElementProxyHost  = (*Host)(nil)
 )
 
 // New returns a host for the container element root. The element is node
@@ -131,7 +159,11 @@ func (h *Host) onEvent(_ js.Value, args []js.Value) any {
 		h.diag(err)
 		return 0
 	}
+	before := h.fillTransfer(&ev)
+	h.reading++
 	h.disp.Dispatch(node, &ev)
+	h.reading--
+	h.storeTransfer(&ev, before)
 	flags := 0
 	if ev.PropagationStopped() {
 		flags |= 1
@@ -155,7 +187,13 @@ func (h *Host) Apply(cs changeset.ChangeSet) error {
 	h.buf = cs.AppendBinary(h.buf[:0])
 	dst := h.h.Call("buffer", len(h.buf))
 	js.CopyBytesToJS(dst, h.buf)
-	if msg := h.h.Call("apply", len(h.buf)).String(); msg != "" {
+	msg := h.h.Call("apply", len(h.buf)).String()
+	for id := range h.canvases {
+		if !h.h.Call("has", int(id)).Bool() {
+			delete(h.canvases, id)
+		}
+	}
+	if msg != "" {
 		return &changeset.Error{Sequence: cs.Sequence, Index: -1, Msg: msg}
 	}
 	return nil

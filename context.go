@@ -3,10 +3,12 @@ package oneui
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
 	"recursiveai.org/go/oneui/changeset"
+	"recursiveai.org/go/oneui/internal/domevents"
 )
 
 // NodeID names a node of the document. It is [changeset.NodeID]. The zero
@@ -105,6 +107,7 @@ type listener struct {
 	typ  string
 	h    Handler
 	node NodeID
+	gone bool // removed by its owner, and kept until the next set is sent
 }
 
 // Listener identifies one handler added with [Context.AddListener].
@@ -167,7 +170,18 @@ type Context struct {
 	noQueries bool
 	sheets    map[string]struct{}
 	proxies   ElementProxyHost
-	need      int   // the highest version above [changeset.Version] that a pending change needs
+	media     changeset.MediaHost
+
+	// Blur and focusout listeners outlive their node's removal, or their own,
+	// until the set that removes the node has been applied and the events the
+	// sink raised meanwhile are delivered: the focused element of a removed
+	// subtree still hears that it lost focus. leaving are the handlers removed
+	// from live nodes since the last send, departed those of removed nodes not
+	// yet sent, releasing those of the sets applied and not yet released.
+	leaving   []Listener
+	departed  map[NodeID][]listener
+	releasing []map[NodeID][]listener
+	need      int   // the highest version a pending change needs
 	proxyErr  error // the first proxy failure of the commit that is running
 }
 
@@ -191,6 +205,11 @@ func New(sink changeset.Sink, opts ...Option) *Context {
 	if c.queries == nil {
 		if q, ok := sink.(changeset.Queries); ok {
 			c.queries = q
+		}
+	}
+	if c.media == nil {
+		if h, ok := sink.(changeset.MediaHost); ok {
+			c.media = h
 		}
 	}
 	if c.proxies == nil {
@@ -242,8 +261,8 @@ func (c *Context) hasQueries() bool { return c.queries != nil && !c.noQueries }
 // ---- recording ---------------------------------------------------------------
 
 func (c *Context) record(ch changeset.Change) {
-	if v := ch.MinVersion(); v > changeset.Version {
-		c.need = max(c.need, v)
+	if v := ch.MinVersion(); v > c.need {
+		c.need = v
 	}
 	if n := len(c.pending); n == cap(c.pending) {
 		// Double from a useful size: a long mount (a thousand rows) otherwise
@@ -309,6 +328,12 @@ func (c *Context) Remove(n NodeID) {
 		return
 	}
 	c.nodes.kill(n, func(id NodeID) {
+		if ls := focusLost(c.listeners[id]); ls != nil {
+			if c.departed == nil {
+				c.departed = map[NodeID][]listener{}
+			}
+			c.departed[id] = ls
+		}
 		delete(c.listeners, id)
 		delete(c.sources, id)
 	})
@@ -499,6 +524,22 @@ func (l Listener) Remove() {
 	if c == nil {
 		return
 	}
+	for i, x := range c.listeners[l.node] {
+		if x.id == l.id && isFocusLoss(x.typ) && l.node < changeset.DocumentNode {
+			// Whether the node is being removed with its handler is known
+			// when the set is sent.
+			if !x.gone {
+				c.listeners[l.node][i].gone = true
+				c.leaving = append(c.leaving, l)
+			}
+			return
+		}
+	}
+	l.remove()
+}
+
+func (l Listener) remove() {
+	c := l.ctx
 	n := l.node
 	ls := c.listeners[n]
 	for i, x := range ls {
@@ -538,14 +579,18 @@ func (c *Context) Dispatch(n NodeID, ev *Event) {
 	}
 	var hs []Handler
 	for _, l := range c.listeners[n] {
-		if l.typ == ev.Type {
+		if l.typ == ev.Type && !l.gone {
 			hs = append(hs, l.h)
 		}
+	}
+	if len(hs) == 0 && isFocusLoss(ev.Type) {
+		hs = c.removedHandlers(n, ev.Type)
 	}
 	if len(hs) == 0 {
 		c.report(fmt.Errorf("oneui: event %q for node %d, which has no listener of that type", ev.Type, n))
 		return
 	}
+	mouseDefaults(ev)
 	ev.CurrentTarget = n
 	c.Batch(func() {
 		for _, h := range hs {
@@ -640,9 +685,13 @@ func (c *Context) flush() {
 		inbox := c.inbox
 		c.inbox = nil
 		c.flushing = false
+		releasing := len(c.releasing)
 		for _, e := range inbox {
 			c.Dispatch(e.node, e.ev)
 		}
+		// Handlers the dispatch removed were kept for it; those of sets it
+		// caused wait for their own events.
+		c.releasing = slices.Delete(c.releasing, 0, min(releasing, len(c.releasing)))
 		c.flushing = true
 		if len(c.dirty) == 0 && len(c.pending) == 0 && len(c.after) == 0 && len(c.inbox) == 0 {
 			return
@@ -680,6 +729,16 @@ func (c *Context) runDirty() {
 }
 
 func (c *Context) send() {
+	for _, l := range c.leaving {
+		if c.nodes.alive(l.node) {
+			l.remove()
+		}
+	}
+	c.leaving = c.leaving[:0]
+	if c.departed != nil {
+		c.releasing = append(c.releasing, c.departed)
+		c.departed = nil
+	}
 	if len(c.pending) == 0 {
 		return
 	}
@@ -689,8 +748,8 @@ func (c *Context) send() {
 	c.buf, c.pending = c.pending, c.buf[:0]
 	c.applying = true
 	// A set is stamped with the lowest version that can express it, so a sink
-	// that speaks version 3 keeps working until something newer is used.
-	version := max(changeset.Version, c.need)
+	// keeps working until something newer than it implements is used.
+	version := max(1, c.need)
 	c.need = 0
 	err := c.sink.Apply(changeset.ChangeSet{Version: version, Sequence: c.seq, Changes: c.buf})
 	c.applying = false
@@ -857,4 +916,45 @@ func (c *Context) IsInert(n NodeID) (bool, error) {
 		return false, err
 	}
 	return q.IsInert(n), nil
+}
+
+func isFocusLoss(typ string) bool { return typ == "blur" || typ == "focusout" }
+
+// focusLost returns the blur and focusout listeners of ls.
+func focusLost(ls []listener) []listener {
+	var out []listener
+	for _, l := range ls {
+		if isFocusLoss(l.typ) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// removedHandlers returns the handlers of a node that has just been removed.
+func (c *Context) removedHandlers(n NodeID, typ string) (hs []Handler) {
+	for _, m := range append([]map[NodeID][]listener{c.departed}, c.releasing...) {
+		for _, l := range m[n] {
+			if l.typ == typ {
+				hs = append(hs, l.h)
+			}
+		}
+	}
+	return hs
+}
+
+// mouseDefaults completes a pointer event from a host that knows only mice
+// (Pointer Events 3, the mouse's pointer id, contact size and pressure).
+func mouseDefaults(ev *Event) {
+	if ev.PointerType != "" {
+		return
+	}
+	if i, ok := domevents.Element[ev.Type]; !ok || i.Payload != domevents.Pointer {
+		return
+	}
+	ev.PointerType, ev.PointerID, ev.IsPrimary = "mouse", 1, true
+	ev.Width, ev.Height = 1, 1
+	if ev.Buttons != 0 {
+		ev.Pressure = 0.5
+	}
 }

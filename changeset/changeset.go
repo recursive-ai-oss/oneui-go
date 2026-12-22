@@ -7,33 +7,38 @@ import (
 	"strconv"
 )
 
-// Version is the protocol version of a change set that needs no typed property
-// value: the version a producer stamps on every such set. Version 2 added
-// [CreateElementNS] and [Focus]; version 3 added the scroll kinds. Every
-// earlier kind keeps its meaning and encoding, so a sink that implements
-// version 3 also accepts versions 1 and 2. It is not an upper bound: a set may
-// be version 4 ([VersionTyped]) or 5 ([VersionGlobal]). A sink of your own
-// checks a set against the version it implements (see [MaxVersion]).
+// Version is the protocol version a sink written before typed property values
+// speaks. Version 2 added [CreateElementNS] and [Focus], version 3 the scroll
+// kinds. A later version accepts every earlier one, and a set carries the lowest
+// version that can express its changes ([ChangeSet.MinVersion]), so a sink of
+// your own compares a set's version with the highest it implements, using one of
+// these named constants, and refuses a higher one.
 const Version = 3
 
 // VersionTyped is the protocol version that adds typed property values: a
 // [SetProperty] may carry a [ValueKind] and a number (see [Change.ValueKind]).
-// A producer stamps a set with it only when the set has such a change; every
-// other set keeps [Version], so a sink that implements version 3 keeps working
-// until an application uses a typed script property.
 const VersionTyped = 4
 
 // VersionGlobal is the protocol version that adds window and document
 // listeners: [AddListener] and [RemoveListener] may name [WindowNode] or
-// [DocumentNode]. A producer stamps a set with it only when the set has such a
-// change.
+// [DocumentNode].
 const VersionGlobal = 5
 
-// MaxVersion is the highest protocol version this package encodes, decodes and
-// applies, and it grows in minor releases. A set of an older version is read as
-// it always was. A sink of your own compares with the version it implements
-// ([VersionTyped], [VersionGlobal]), not with MaxVersion.
-const MaxVersion = VersionGlobal
+// VersionTopLayer is the protocol version that adds dialogs, popovers and
+// fullscreen: [ShowModal] to [ExitFullscreen].
+const VersionTopLayer = 6
+
+// MaxVersion is the highest version a sink written for release 1.1 of this
+// module understands.
+//
+// Deprecated: compare with the version the sink implements ([VersionTyped],
+// [VersionGlobal], [VersionTopLayer]). The value is frozen so that such a sink
+// refuses a newer set with its own error instead of failing on a kind it does
+// not know.
+const MaxVersion = VersionTyped
+
+// latest is the highest version this package encodes, decodes and checks.
+const latest = VersionTopLayer
 
 // WindowNode and DocumentNode name the page's window and document in a
 // listener change and in the events dispatched back for it. They are no nodes:
@@ -124,6 +129,26 @@ const (
 	ScrollTo
 	// ScrollBy (version 3): like ScrollTo with offsets; an empty one is 0.
 	ScrollBy
+	// ShowModal (version 6) is dialog.showModal() on Node.
+	ShowModal
+	// ShowDialog (version 6) is dialog.show() on Node.
+	ShowDialog
+	// CloseDialog (version 6) is dialog.close() on Node. When ValueKind is
+	// [ValueText], Value is the return value to give it; when it is
+	// [ValueNone] the dialog keeps the one it has.
+	CloseDialog
+	// ShowPopover (version 6) is Node.showPopover().
+	ShowPopover
+	// HidePopover (version 6) is Node.hidePopover().
+	HidePopover
+	// TogglePopover (version 6) is Node.togglePopover(); Value is "true" or
+	// "false" for its force argument, or empty for none.
+	TogglePopover
+	// RequestFullscreen (version 6) is Node.requestFullscreen().
+	RequestFullscreen
+	// ExitFullscreen (version 6) is document.exitFullscreen(); it names no
+	// node.
+	ExitFullscreen
 
 	kindCount
 )
@@ -132,6 +157,7 @@ var kindNames = [kindCount]string{
 	"CreateElement", "CreateText", "Insert", "Move", "Remove", "SetAttribute", "RemoveAttribute", "SetText",
 	"AddClass", "RemoveClass", "SetStyle", "RemoveStyle", "SetProperty", "AddListener", "RemoveListener",
 	"AddStyleSheet", "CreateElementNS", "Focus", "ScrollIntoView", "ScrollTo", "ScrollBy",
+	"ShowModal", "ShowDialog", "CloseDialog", "ShowPopover", "HidePopover", "TogglePopover", "RequestFullscreen", "ExitFullscreen",
 }
 
 // String returns the kind's name as used in the JSON encoding, for example
@@ -159,6 +185,8 @@ func (k Kind) Valid() bool { return k < kindCount }
 // MinVersion is the protocol version that introduced the kind.
 func (k Kind) MinVersion() int {
 	switch {
+	case k >= ShowModal:
+		return VersionTopLayer
 	case k >= ScrollIntoView:
 		return 3
 	case k >= CreateElementNS:
@@ -198,6 +226,14 @@ var kindFields = [kindCount]uint8{
 	ScrollIntoView:  fNode | fOther | fName | fValue,
 	ScrollTo:        fNode | fOther | fName | fValue,
 	ScrollBy:        fNode | fOther | fName | fValue,
+
+	ShowModal:         fNode,
+	ShowDialog:        fNode,
+	CloseDialog:       fNode | fValue,
+	ShowPopover:       fNode,
+	HidePopover:       fNode,
+	TogglePopover:     fNode | fValue,
+	RequestFullscreen: fNode,
 }
 
 // ScrollBehavior is the value of Change.Other for the scroll kinds.
@@ -319,6 +355,12 @@ func (c Change) MinVersion() int {
 // the reference document's Apply apply the same check, because two sinks reading one
 // change must get one value.
 func (c Change) CheckValue() error {
+	if c.Kind == CloseDialog {
+		if c.ValueKind == ValueText || (c.ValueKind == ValueNone && c.Value == "") {
+			return nil
+		}
+		return errors.New("a dialog's return value has ValueKind Text, and there is none without it")
+	}
 	if c.Kind != SetProperty || c.ValueKind == ValueNone {
 		return nil
 	}
@@ -352,7 +394,7 @@ func (c Change) Behavior() ScrollBehavior { return ScrollBehavior(c.Other) }
 
 // ChangeSet is the changes of one batch. A sink applies the set atomically.
 type ChangeSet struct {
-	Version  int    // protocol version of the set, 1 to [MaxVersion]
+	Version  int    // protocol version of the set, 1 to [VersionTopLayer]
 	Sequence uint64 // 1, 2, 3, ... per producer
 	Changes  []Change
 }
@@ -370,7 +412,7 @@ func (cs ChangeSet) MinVersion() int {
 }
 
 // Check reports what the encoders would not carry faithfully: a version
-// outside 1 to [MaxVersion], a change that needs a newer version than the set
+// outside 1 to [VersionTopLayer], a change that needs a newer version than the set
 // has (a window or document listener in a set below [VersionGlobal], or a typed
 // [SetProperty] in a set below [VersionTyped], whose typed members the encoders
 // leave out, so a sink would set text), and a typed change whose members
@@ -378,8 +420,8 @@ func (cs ChangeSet) MinVersion() int {
 // Append methods cannot return an error, so a producer that builds sets by
 // hand calls Check; [ChangeSet.MarshalJSON] makes the same checks of the changes.
 func (cs ChangeSet) Check() error {
-	if cs.Version < 1 || cs.Version > MaxVersion {
-		return &Error{Sequence: cs.Sequence, Index: -1, Msg: fmt.Sprintf("version %d is not 1 to %d", cs.Version, MaxVersion)}
+	if cs.Version < 1 || cs.Version > latest {
+		return &Error{Sequence: cs.Sequence, Index: -1, Msg: fmt.Sprintf("version %d is not 1 to %d", cs.Version, latest)}
 	}
 	return cs.checkTyped()
 }

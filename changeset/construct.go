@@ -1,5 +1,7 @@
 package changeset
 
+import "strconv"
+
 // The constructors below build one [Change] of each kind, naming the fields
 // the kind uses, so code that writes change sets by hand does not have to
 // remember which of Node, Other, Before, Name and Value mean what for it.
@@ -136,3 +138,39 @@ func NewSetPropertyBool(node NodeID, name string, value bool) Change {
 func NewSetPropertyNumber(node NodeID, name string, value float64) Change {
 	return Change{Kind: SetProperty, Node: node, Name: name, Value: FormatNumber(value), ValueKind: ValueNumber, Number: value}
 }
+
+// NewShowModal returns a [ShowModal] change.
+func NewShowModal(dialog NodeID) Change { return Change{Kind: ShowModal, Node: dialog} }
+
+// NewShowDialog returns a [ShowDialog] change.
+func NewShowDialog(dialog NodeID) Change { return Change{Kind: ShowDialog, Node: dialog} }
+
+// NewCloseDialog returns a [CloseDialog] change that leaves the return value.
+func NewCloseDialog(dialog NodeID) Change { return Change{Kind: CloseDialog, Node: dialog} }
+
+// NewCloseDialogValue returns a [CloseDialog] change that sets the return
+// value.
+func NewCloseDialogValue(dialog NodeID, returnValue string) Change {
+	return Change{Kind: CloseDialog, Node: dialog, Value: returnValue, ValueKind: ValueText}
+}
+
+// NewShowPopover returns a [ShowPopover] change.
+func NewShowPopover(node NodeID) Change { return Change{Kind: ShowPopover, Node: node} }
+
+// NewHidePopover returns a [HidePopover] change.
+func NewHidePopover(node NodeID) Change { return Change{Kind: HidePopover, Node: node} }
+
+// NewTogglePopover returns a [TogglePopover] change with no force argument.
+func NewTogglePopover(node NodeID) Change { return Change{Kind: TogglePopover, Node: node} }
+
+// NewForcePopover returns a [TogglePopover] change whose force argument is
+// open: it only shows the popover, or only hides it.
+func NewForcePopover(node NodeID, open bool) Change {
+	return Change{Kind: TogglePopover, Node: node, Value: strconv.FormatBool(open)}
+}
+
+// NewRequestFullscreen returns a [RequestFullscreen] change.
+func NewRequestFullscreen(node NodeID) Change { return Change{Kind: RequestFullscreen, Node: node} }
+
+// NewExitFullscreen returns an [ExitFullscreen] change.
+func NewExitFullscreen() Change { return Change{Kind: ExitFullscreen} }

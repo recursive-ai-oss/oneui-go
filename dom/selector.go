@@ -71,6 +71,8 @@ const (
 	sDisabled
 	sEnabled
 	sFocus
+	sModal
+	sPopoverOpen
 	sNot
 	sIs
 	sPseudoElement
@@ -406,7 +408,7 @@ func (p *selParser) pseudo(i int) (simple, int, error) {
 	k, ok := map[string]uint8{
 		"first-child": sFirstChild, "last-child": sLastChild, "only-child": sOnlyChild,
 		"first-of-type": sFirstType, "last-of-type": sLastType, "only-of-type": sOnlyType,
-		"empty": sEmpty, "checked": sChecked, "disabled": sDisabled, "enabled": sEnabled, "focus": sFocus,
+		"empty": sEmpty, "checked": sChecked, "modal": sModal, "popover-open": sPopoverOpen, "disabled": sDisabled, "enabled": sEnabled, "focus": sFocus,
 	}[name]
 	if !ok {
 		return simple{}, 0, p.err(at, "unsupported pseudo-class :%s", name)
@@ -657,6 +659,10 @@ func (m *matcher) simple(s *simple, n *Node) bool {
 		return isFormControl(n) && !isDisabled(n)
 	case sFocus:
 		return m.d != nil && m.d.active == n
+	case sModal:
+		return n.IsModal()
+	case sPopoverOpen:
+		return n.popoverOpen
 	case sNot:
 		return !m.matchList(s.list, n)
 	case sIs:

@@ -1,6 +1,6 @@
 // oneui-browser.js: the browser half of the oneui change-set bridge.
 //
-// It applies change sets (protocol 5, binary encoding) to the real DOM, reports DOM events back to the
+// It applies change sets (protocol 6, binary encoding) to the real DOM, reports DOM events back to the
 // Go runtime and answers the layout and focus questions of the Queries interface. The Go package
 // recursiveai.org/go/oneui/browser drives it; this file has no other dependency.
 //
@@ -23,12 +23,21 @@
     SetText: 7, AddClass: 8, RemoveClass: 9, SetStyle: 10, RemoveStyle: 11, SetProperty: 12,
     AddListener: 13, RemoveListener: 14, AddStyleSheet: 15, CreateElementNS: 16, Focus: 17,
     ScrollIntoView: 18, ScrollTo: 19, ScrollBy: 20,
+    ShowModal: 21, ShowDialog: 22, CloseDialog: 23, ShowPopover: 24, HidePopover: 25, TogglePopover: 26,
+    RequestFullscreen: 27, ExitFullscreen: 28,
   };
   // Which fields each kind carries, in wire order: n node, o other, b before, s name, v value.
   const FIELDS = [
     'ns', 'nv', 'nob', 'nob', 'n', 'nsv', 'ns', 'nv', 'ns', 'ns', 'nsv', 'ns', 'nsv', 'ns', 'ns', 'sv', 'nsv', 'n',
     'nosv', 'nosv', 'nosv',
+    'n', 'n', 'nv', 'n', 'n', 'nv', 'n', '',
   ];
+
+  // The most touch points, data types and files one event reports.
+  const MAX_ITEMS = 64;
+
+  // The version of this script. The Go host refuses an older one.
+  const SCRIPT_VERSION = 6;
 
   const BEHAVIOR = ['auto', 'instant', 'smooth'];
 
@@ -144,7 +153,7 @@
     applyBytes(bytes, length) {
       const r = new Reader(bytes, length);
       const version = r.uvarint();
-      if (version < 1 || version > 5) throw new Error('unsupported protocol version ' + version);
+      if (version < 1 || version > 6) throw new Error('unsupported protocol version ' + version);
       r.uvarint(); // sequence
       const count = r.uvarint();
       if (count > MAX_CHANGES) throw new Error('too many changes');
@@ -165,6 +174,8 @@
             case 'v': value = r.str(); break;
           }
         }
+        // A dialog's return value is preceded by no marker but followed by one: an empty value is a value too.
+        const returns = kind === KIND.CloseDialog && r.byte() === 2;
         // Version 4 ends a SetProperty with the value's type and, for a number, its eight bytes.
         let vkind = 0, vnum = 0;
         if (version >= 4 && kind === KIND.SetProperty) {
@@ -172,7 +183,7 @@
           if (vkind > 4) throw new Error('unknown value kind ' + vkind);
           if (vkind === 4) vnum = r.f64();
         }
-        this.change(kind, node, other, before, name, value, scrolls, vkind, vnum);
+        this.change(kind, node, other, before, name, value, scrolls, vkind, vnum, returns);
       }
       for (const [el, name, v] of this.again) el[name] = v;
       this.again = null;
@@ -184,7 +195,7 @@
       for (const s of scrolls) s();
     }
 
-    change(kind, node, other, before, name, value, scrolls, vkind, vnum) {
+    change(kind, node, other, before, name, value, scrolls, vkind, vnum, returns) {
       switch (kind) {
         case KIND.CreateElement:
           this.bind(node, this.doc.createElement(name));
@@ -285,6 +296,31 @@
           scrolls.push(() => (by ? el.scrollBy(opts) : el.scrollTo(opts)));
           break;
         }
+        case KIND.ShowModal:
+          this.element(node).showModal();
+          break;
+        case KIND.ShowDialog:
+          this.element(node).show();
+          break;
+        case KIND.CloseDialog:
+          if (returns) this.element(node).close(value); else this.element(node).close();
+          break;
+        case KIND.ShowPopover:
+          this.element(node).showPopover();
+          break;
+        case KIND.HidePopover:
+          this.element(node).hidePopover();
+          break;
+        case KIND.TogglePopover:
+          if (value === '') this.element(node).togglePopover(); else this.element(node).togglePopover(value === 'true');
+          break;
+        case KIND.RequestFullscreen:
+          this.fullscreen(this.element(node));
+          break;
+        case KIND.ExitFullscreen:
+          // Rejects when nothing is fullscreen, which is not an error here.
+          if (this.doc.exitFullscreen) Promise.resolve(this.doc.exitFullscreen()).catch(() => {});
+          break;
         default:
           throw new Error('unknown change kind ' + kind);
       }
@@ -337,10 +373,22 @@
     deliver(id, type, e) {
       const t = e.target;
       const p = { type, id, target: this.idOf(t), related: e.relatedTarget ? this.idOf(e.relatedTarget) : 0 };
-      if ('clientX' in e) { p.x = e.clientX; p.y = e.clientY; }
+      if ('clientX' in e) {
+        p.x = e.clientX; p.y = e.clientY;
+        p.px = e.pageX; p.py = e.pageY; p.ox = e.offsetX; p.oy = e.offsetY; p.sx = e.screenX; p.sy = e.screenY;
+      }
+      if (typeof e.detail === 'number') p.detail = e.detail;
       if ('button' in e) { p.button = e.button; p.buttons = e.buttons; }
-      if ('deltaX' in e) { p.dx = e.deltaX; p.dy = e.deltaY; }
-      if ('key' in e) { p.key = e.key; p.code = e.code; p.repeat = !!e.repeat; }
+      if ('pointerType' in e) {
+        p.pointerId = e.pointerId; p.pointerType = e.pointerType; p.primary = e.isPrimary;
+        p.width = e.width; p.height = e.height; p.pressure = e.pressure; p.tangential = e.tangentialPressure;
+        p.tiltX = e.tiltX; p.tiltY = e.tiltY; p.twist = e.twist; p.altitude = e.altitudeAngle; p.azimuth = e.azimuthAngle;
+      }
+      if ('deltaX' in e) { p.dx = e.deltaX; p.dy = e.deltaY; p.dz = e.deltaZ; p.deltaMode = e.deltaMode; }
+      if ('key' in e) { p.key = e.key; p.code = e.code; p.repeat = !!e.repeat; p.location = e.location; }
+      if (e.isComposing) p.composing = true;
+      if (typeof e.inputType === 'string') p.inputType = e.inputType;
+      if (typeof e.data === 'string') p.data = e.data;
       p.mods = (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
       if (type === 'resize' && id === 0xFFFFFFFF) { p.iw = this.doc.defaultView.innerWidth; p.ih = this.doc.defaultView.innerHeight; }
       if (type === 'visibilitychange') p.hidden = !!this.doc.hidden;
@@ -348,9 +396,124 @@
         if (t && 'value' in t) p.value = String(t.value);
         if (t && 'checked' in t) p.checked = !!t.checked;
       }
-      const flags = this.onEvent(id, JSON.stringify(p)) | 0;
+      if (e.changedTouches) {
+        const list = (touches) => Array.from(touches).slice(0, MAX_ITEMS).map((x) => [x.identifier, this.idOf(x.target),
+          x.clientX, x.clientY, x.pageX, x.pageY, x.screenX, x.screenY, x.radiusX, x.radiusY, x.rotationAngle, x.force]);
+        p.touches = list(e.touches); p.targetTouches = list(e.targetTouches); p.changedTouches = list(e.changedTouches);
+      }
+      // The data itself is read by the host through eventData and eventFiles, while the event is current.
+      const dt = e.dataTransfer || e.clipboardData || null;
+      if (dt) {
+        p.transfer = { types: Array.from(dt.types).slice(0, MAX_ITEMS), allowed: dt.effectAllowed, effect: dt.dropEffect };
+      }
+      const outer = this.current;
+      this.current = dt;
+      let flags = 0;
+      try {
+        flags = this.onEvent(id, JSON.stringify(p)) | 0;
+      } finally {
+        this.current = outer;
+      }
       if (flags & 1) e.stopPropagation();
       if (flags & 2) e.preventDefault();
+    }
+
+    // ---- the data of the current drag, clipboard or input event ---------------------------------
+
+    eventData(type) { return this.current ? this.current.getData(type) : ''; }
+    eventFiles() { return this.current && this.current.files ? Array.from(this.current.files).slice(0, MAX_ITEMS) : []; }
+    setEventData(type, value) { if (this.current) this.current.setData(type, value); }
+    clearEventData(type) { if (this.current) this.current.clearData(type); }
+    setEffects(allowed, effect) {
+      if (!this.current) return;
+      if (allowed !== '') this.current.effectAllowed = allowed;
+      if (effect !== '') this.current.dropEffect = effect;
+    }
+
+    // ---- fullscreen, dialogs and media ------------------------------------------------------------
+
+    fullscreen(el) {
+      // A refusal raises fullscreenerror at the element; the promise says the same again.
+      if (el.requestFullscreen) Promise.resolve(el.requestFullscreen()).catch(() => {});
+    }
+
+    has(id) { return this.nodes.has(id); }
+
+    // state returns [connected, isDialog, dialogOpen, modal, popover, popoverOpen, returnValue, fullscreen] or null.
+    state(id) {
+      const n = this.nodes.get(id);
+      if (!n || n.nodeType !== 1) return null;
+      const is = (s) => { try { return n.matches(s); } catch (e) { return false; } };
+      const dialog = n.localName === 'dialog' && n.namespaceURI === 'http://www.w3.org/1999/xhtml';
+      const scope = this.shadow || this.doc;
+      return [n.isConnected, dialog, dialog && n.open, dialog && is(':modal'), typeof n.popover === 'string' ? n.popover : '',
+        is(':popover-open'), dialog ? n.returnValue : '', scope.fullscreenElement === n];
+    }
+
+    media(id) {
+      const n = this.nodes.get(id);
+      return n && (n.localName === 'video' || n.localName === 'audio') ? n : null;
+    }
+
+    // mediaState returns the element's state as JSON, or '' for a node that is no media element.
+    mediaState(id) {
+      const n = this.media(id);
+      if (!n) return '';
+      const ranges = (r) => {
+        const out = [];
+        for (let i = 0; r && i < r.length && i < MAX_ITEMS; i++) out.push([r.start(i), r.end(i)]);
+        return out;
+      };
+      return JSON.stringify({
+        time: n.currentTime, duration: n.duration, volume: n.volume, rate: n.playbackRate, defaultRate: n.defaultPlaybackRate,
+        paused: n.paused, ended: n.ended, muted: n.muted, loop: n.loop, pitch: n.preservesPitch !== false,
+        pip: this.doc.pictureInPictureElement === n || (this.shadow && this.shadow.pictureInPictureElement === n) || false,
+        noPip: !!n.disablePictureInPicture, fullscreen: (this.shadow || this.doc).fullscreenElement === n,
+        network: n.networkState, src: n.currentSrc, buffered: ranges(n.buffered), seekable: ranges(n.seekable), played: ranges(n.played),
+      });
+    }
+
+    // control carries out one media command and reports whether it was taken. A refused play, for
+    // instance by the autoplay policy, shows in the element's events.
+    control(id, op, v) {
+      const n = this.media(id);
+      if (!n) return false;
+      const quiet = (p) => { if (p && p.catch) p.catch(() => {}); };
+      const set = (name, x) => { try { n[name] = x; return true; } catch (e) { return false; } };
+      switch (op) {
+        case 0: quiet(n.play()); return true;
+        case 1: n.pause(); return true;
+        case 2: n.load(); return true;
+        case 3: return set('currentTime', v);
+        case 4: if (n.fastSeek) { n.fastSeek(v); return true; } return set('currentTime', v);
+        case 5: return set('volume', v);
+        case 6: return set('muted', v !== 0);
+        case 7: return set('playbackRate', v);
+        case 8: return set('defaultPlaybackRate', v);
+        case 9: return set('preservesPitch', v !== 0);
+        case 10: return set('loop', v !== 0);
+        case 11: return set('disablePictureInPicture', v !== 0);
+        case 12: this.fullscreen(n); return true;
+        case 13: if (this.doc.exitFullscreen) quiet(this.doc.exitFullscreen()); return true;
+        case 14:
+          if (!this.doc.pictureInPictureEnabled || !n.requestPictureInPicture || n.disablePictureInPicture) return false;
+          quiet(n.requestPictureInPicture()); return true;
+        case 15:
+          if (!this.doc.exitPictureInPicture || (this.shadow || this.doc).pictureInPictureElement !== n) return false;
+          quiet(this.doc.exitPictureInPicture()); return true;
+        default: return false;
+      }
+    }
+
+    canPlayType(id, type) {
+      const n = this.media(id);
+      return n ? n.canPlayType(type) : '';
+    }
+
+    // element returns the element of id, or null.
+    elementOrNull(id) {
+      const n = this.nodes.get(id);
+      return n && n.nodeType === 1 ? n : null;
     }
 
     addSheet(key, css) {
@@ -478,5 +641,5 @@
     }
   }
 
-  g.oneuiBrowser = { Host, defineElement, version: 4 };
+  g.oneuiBrowser = { Host, defineElement, version: SCRIPT_VERSION };
 })(globalThis);

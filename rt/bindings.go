@@ -197,6 +197,16 @@ func ListenChecked(s *Scope, n oneui.NodeID, _ uint64, _ bool, _ func() bool, se
 
 // Listen adds a handler for DOM events of type typ on n.
 func Listen(s *Scope, n oneui.NodeID, typ string, h func(*oneui.Event)) {
+	if typ == "blur" || typ == "focusout" {
+		// The focused element of a removed subtree hears these after its
+		// component is gone; a component that is no longer mounted does not.
+		owner, inner := s.Owner, h
+		h = func(e *oneui.Event) {
+			if owner.IsMounted() {
+				inner(e)
+			}
+		}
+	}
 	l := s.Ctx.AddListener(n, typ, h)
 	// A node that outlives its scope (template reload keeps unchanged elements) must not keep the
 	// old handler.

@@ -81,7 +81,7 @@ func (d *Document) Contains(ancestor, id changeset.NodeID) bool {
 // IsInert implements [changeset.Queries].
 func (d *Document) IsInert(id changeset.NodeID) bool {
 	n := d.nodes.get(id)
-	return n != nil && inert(n)
+	return n != nil && d.inertNode(n)
 }
 
 func (d *Document) attached(n *Node) bool {
@@ -218,3 +218,16 @@ func (e *notFound) Error() string { return fmt.Sprintf("dom: no element matches 
 func (e *notFound) Unwrap() error { return ErrNotFound }
 
 type notFound struct{ selector string }
+
+// inertNode reports whether n is inert: it or an ancestor says so, or a modal
+// dialog is open and n is outside it.
+func (d *Document) inertNode(n *Node) bool {
+	if inert(n) {
+		return true
+	}
+	if len(d.modals) == 0 {
+		return false
+	}
+	m := d.modalTop()
+	return m != nil && !m.Contains(n)
+}

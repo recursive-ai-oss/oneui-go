@@ -66,6 +66,10 @@ type Node struct {
 	listen   []string
 	box      *changeset.Rect
 	metrics  *changeset.ScrollMetrics
+
+	modal       bool // shown with showModal
+	popoverOpen bool
+	player      *changeset.MediaState // of a media element, once used
 }
 
 // ID returns the node's id. The root container has id [changeset.Root].
