@@ -49,6 +49,26 @@ func (c *Clock) Update(dirty uint64) {
 
 // A component is a struct that embeds Base. It is sealed: Build and Update
 // are the whole contract, and only Base provides the rest.
+// A listener on the window hears events wherever focus is. No node holds it, so
+// it stays until it is removed: a component removes it when it is disposed.
+func ExampleContext_AddListener() {
+	doc := dom.New()
+	ctx := oneui.New(doc)
+	l := ctx.AddListener(oneui.WindowNode, "keydown", func(e *oneui.Event) { fmt.Println("key", e.Key) })
+	if err := ctx.Commit(); err != nil {
+		fmt.Println(err)
+	}
+	doc.RaiseOnWindow(oneui.Event{Type: "keydown", Key: "k"})
+	l.Remove()
+	if err := ctx.Commit(); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println("listening:", doc.WindowListens("keydown"))
+	// Output:
+	// key k
+	// listening: false
+}
+
 func ExampleComponent() {
 	doc := dom.New()
 	ctx := oneui.New(doc) // connects the document's events to the context

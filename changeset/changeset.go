@@ -12,8 +12,8 @@ import (
 // [CreateElementNS] and [Focus]; version 3 added the scroll kinds. Every
 // earlier kind keeps its meaning and encoding, so a sink that implements
 // version 3 also accepts versions 1 and 2. It is not an upper bound: a set may
-// be version 4 ([VersionTyped]) or 5 ([VersionGlobal]), so a sink checks a set against [MaxVersion],
-// the highest version this package reads.
+// be version 4 ([VersionTyped]) or 5 ([VersionGlobal]). A sink of your own
+// checks a set against the version it implements (see [MaxVersion]).
 const Version = 3
 
 // VersionTyped is the protocol version that adds typed property values: a
@@ -30,13 +30,16 @@ const VersionTyped = 4
 const VersionGlobal = 5
 
 // MaxVersion is the highest protocol version this package encodes, decodes and
-// applies. A set of an older version is read as it always was.
+// applies, and it grows in minor releases. A set of an older version is read as
+// it always was. A sink of your own compares with the version it implements
+// ([VersionTyped], [VersionGlobal]), not with MaxVersion.
 const MaxVersion = VersionGlobal
 
 // WindowNode and DocumentNode name the page's window and document in a
 // listener change and in the events dispatched back for it. They are no nodes:
 // no other change may use them, and a producer never allocates them. The JSON
-// encoding writes them as -1 and -2.
+// encoding writes them as -1 and -2; the binary form writes their uint32 values.
+// A listener on either is on no node, so no [Remove] ends it.
 const (
 	WindowNode   NodeID = math.MaxUint32
 	DocumentNode NodeID = math.MaxUint32 - 1
@@ -368,11 +371,12 @@ func (cs ChangeSet) MinVersion() int {
 
 // Check reports what the encoders would not carry faithfully: a version
 // outside 1 to [MaxVersion], a change that needs a newer version than the set
-// has (a typed [SetProperty] in a set below [VersionTyped]; the encoders leave
-// its typed members out, so a sink would set text), and a typed change whose
-// members disagree ([Change.CheckValue]). The error wraps [ErrChangeSet]. The
+// has (a window or document listener in a set below [VersionGlobal], or a typed
+// [SetProperty] in a set below [VersionTyped], whose typed members the encoders
+// leave out, so a sink would set text), and a typed change whose members
+// disagree ([Change.CheckValue]). The error wraps [ErrChangeSet]. The
 // Append methods cannot return an error, so a producer that builds sets by
-// hand calls Check; [ChangeSet.MarshalJSON] does for a typed change.
+// hand calls Check; [ChangeSet.MarshalJSON] makes the same checks of the changes.
 func (cs ChangeSet) Check() error {
 	if cs.Version < 1 || cs.Version > MaxVersion {
 		return &Error{Sequence: cs.Sequence, Index: -1, Msg: fmt.Sprintf("version %d is not 1 to %d", cs.Version, MaxVersion)}

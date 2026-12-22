@@ -226,6 +226,11 @@ func (c *Feed) RenderHTML(w io.Writer) error {
 					a6.Style("opacity", v8)
 				}
 			},
+			rt.ForwardAttr("id"):           nil,
+			rt.ForwardStyle("margin-left"): nil,
+			rt.ForwardAttr("data-kind"):    nil,
+			rt.ForwardAttr("aria-label"):   nil,
+			rt.ForwardStyle("opacity"):     nil,
 			"": func(h *rt.HTML) {
 				h.Raw("Save")
 			},
@@ -241,6 +246,8 @@ func (c *Feed) RenderHTML(w io.Writer) error {
 				a10.Attr("placeholder", "Search")
 				a10.Value(c.Query)
 			},
+			rt.ForwardAttr("placeholder"): nil,
+			rt.ForwardAttr("value"):       nil,
 		})
 		rt.RenderChild(h, ch9)
 	}

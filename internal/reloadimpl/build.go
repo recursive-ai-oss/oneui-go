@@ -3,7 +3,6 @@ package reloadimpl
 import (
 	"reflect"
 	"strconv"
-	"strings"
 
 	"recursiveai.org/go/oneui"
 	"recursiveai.org/go/oneui/internal/compiler"
@@ -260,6 +259,10 @@ func (in *instance) block(items compiler.Block, s *rt.Scope, e *env, parent, bef
 				if top {
 					s.Keep(n)
 				}
+				if it.Forward {
+					// Its classes are added one by one, so those the edit removed would stay.
+					ctx.RemoveAttribute(n, "class")
+				}
 			} else {
 				if it.SVG {
 					n = ctx.CreateElementNS(svgNS, it.Tag)
@@ -310,12 +313,16 @@ func (in *instance) elem(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env,
 		id, _ := in.def.comp.Scope()
 		ctx.SetAttribute(n, "data-oui-"+id, "")
 	}
-	in.attributes(el, n, s, e)
+	var cls *rt.ClassSet
+	if el.Forward {
+		cls = s.Classes(n)
+	}
+	in.attributes(el, n, s, e, cls)
 	if el.Proxy != nil {
 		in.proxy(el, n, s, e)
 	}
 	if el.Forward {
-		s.Forward(n)
+		s.Forward(n, cls)
 	}
 	if el.Ref != nil {
 		if r, ok := in.rv.Elem().FieldByName(el.Ref.Name).Addr().Interface().(*oneui.ElementRef); ok {
@@ -333,14 +340,27 @@ func (in *instance) elem(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env,
 	return in.block(el.Children, s, e, n, 0, false, kr)
 }
 
-// attributes applies the attributes, classes, styles, listeners and bindings of el to n.
-func (in *instance) attributes(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env) {
+// attributes applies the attributes, classes, styles, listeners and bindings of el to n. cls is
+// set for the component's forward-attrs element: classes go into it, and what a caller writes is
+// left to the caller.
+func (in *instance) attributes(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env, cls *rt.ClassSet) {
 	ctx := in.ctx
+	owned := func(name string) bool { return cls != nil && s.ForwardsAttr(name) }
+	styled := func(prop string) bool { return cls != nil && s.Forwards(prop) }
 	for _, a := range el.Attrs {
 		a := a
+		if cls != nil && a.Name == "class" {
+			classSource(cls, s, e, a)
+			continue
+		}
+		if a.Name != "style" && owned(a.Name) {
+			continue
+		}
 		if a.Name == "style" && a.Parts == nil {
 			for _, d := range compiler.ParseStaticStyle(a.Static) {
-				ctx.SetStyle(n, d[0], d[1])
+				if !styled(d[0]) {
+					ctx.SetStyle(n, d[0], d[1])
+				}
 			}
 			continue
 		}
@@ -350,8 +370,6 @@ func (in *instance) attributes(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e
 		}
 		mask, always := partsMask(a.Parts)
 		switch {
-		case el.Forward && a.Name == "class":
-			rt.ClassValue(s, n, mask, always, func() string { return e.parts(a.Parts) })
 		case a.Bool:
 			x := a.Parts[0].Expr
 			rt.BoolAttr(s, n, a.Name, mask, always, func() bool { return e.boolean(x) })
@@ -367,11 +385,15 @@ func (in *instance) attributes(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e
 	for _, c := range el.Classes {
 		c := c
 		mask, always := maskOf(c.Cond)
+		if cls != nil {
+			cls.Toggle(s, c.Name, mask, always, func() bool { return e.boolean(c.Cond) })
+			continue
+		}
 		rt.Class(s, n, c.Name, mask, always, func() bool { return e.boolean(c.Cond) })
 	}
 	for _, st := range el.Styles {
 		st := st
-		if el.Forward && s.Forwards(st.Prop) {
+		if styled(st.Prop) {
 			continue
 		}
 		mask, always := maskOf(st.Expr)
@@ -381,7 +403,7 @@ func (in *instance) attributes(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e
 		in.listener(l, n, s, e)
 	}
 	for _, b := range el.Binds {
-		in.twoWay(b, n, s, e)
+		in.twoWay(b, n, s, e, owned(b.Prop))
 	}
 }
 
@@ -405,7 +427,7 @@ func (in *instance) listener(l *compiler.Listener, n oneui.NodeID, s *rt.Scope, 
 	})
 }
 
-func (in *instance) twoWay(b *compiler.TwoWay, n oneui.NodeID, s *rt.Scope, e *env) {
+func (in *instance) twoWay(b *compiler.TwoWay, n oneui.NodeID, s *rt.Scope, e *env, yield bool) {
 	mask, always := maskOf(b.Target)
 	store := func(v reflect.Value) {
 		in.guard(func() {
@@ -418,7 +440,11 @@ func (in *instance) twoWay(b *compiler.TwoWay, n oneui.NodeID, s *rt.Scope, e *e
 		})
 	}
 	if b.Prop == "checked" {
-		rt.BindChecked(s, n, mask, always, func() bool { return e.boolean(b.Target) }, func(v bool) { store(reflect.ValueOf(v)) })
+		bind := rt.BindChecked
+		if yield {
+			bind = rt.ListenChecked
+		}
+		bind(s, n, mask, always, func() bool { return e.boolean(b.Target) }, func(v bool) { store(reflect.ValueOf(v)) })
 		return
 	}
 	get := func() string {
@@ -428,12 +454,20 @@ func (in *instance) twoWay(b *compiler.TwoWay, n oneui.NodeID, s *rt.Scope, e *e
 		}
 		return format(v)
 	}
-	rt.BindValue(s, n, "input", mask, always, get, func(text string) {
+	bind := rt.BindValue
+	if yield {
+		bind = rt.ListenValue
+	}
+	bind(s, n, "input", mask, always, get, func(text string) {
 		in.guard(func() {
 			cur := deref(e.expr(b.Target))
 			switch {
 			case !cur.IsValid() || cur.Kind() == reflect.String:
 				store(reflect.ValueOf(text))
+			case cur.Kind() >= reflect.Uint && cur.Kind() <= reflect.Uintptr:
+				if x, err := strconv.ParseUint(text, 10, cur.Type().Bits()); err == nil {
+					store(reflect.ValueOf(x).Convert(cur.Type()))
+				}
 			case isInt(cur.Kind()):
 				if x, err := strconv.ParseInt(text, 10, 64); err == nil {
 					store(reflect.ValueOf(x).Convert(cur.Type()))
@@ -592,33 +626,57 @@ func (in *instance) child(ch *compiler.Child, s *rt.Scope, e *env, parent, befor
 // forward is the reload build's counterpart of the generated ForwardSlot entries.
 func (in *instance) forward(f *compiler.Elem, s *rt.Scope, e *env, slots rt.Slots) {
 	for _, a := range f.Attrs {
-		if a.Name == "style" && a.Parts == nil {
+		switch a.Name {
+		case "class":
+		case "style":
 			for _, d := range compiler.ParseStaticStyle(a.Static) {
 				slots[rt.ForwardStyle(d[0])] = nil
 			}
+		default:
+			slots[rt.ForwardAttr(a.Name)] = nil
 		}
 	}
 	for _, st := range f.Styles {
 		slots[rt.ForwardStyle(st.Prop)] = nil
 	}
+	for _, b := range f.Binds {
+		slots[rt.ForwardAttr(b.Prop)] = nil
+	}
 	slots[rt.ForwardSlot] = func(n, _ oneui.NodeID) *rt.Scope {
 		fs := s.Sub()
 		rest := *f
-		rest.Attrs, rest.Children, rest.Scoped = nil, nil, false
+		rest.Attrs, rest.Classes, rest.Children, rest.Scoped = nil, nil, nil, false
+		var class *compiler.IAttr
 		for _, a := range f.Attrs {
-			a := a
-			if a.Name != "class" {
-				rest.Attrs = append(rest.Attrs, a)
-			} else if a.Parts == nil {
-				for _, c := range strings.Fields(a.Static) {
-					in.ctx.SetClass(n, c, true)
-				}
+			if a.Name == "class" {
+				class = a
 			} else {
-				mask, always := partsMask(a.Parts)
-				rt.ClassValue(fs, n, mask, always, func() string { return e.parts(a.Parts) })
+				rest.Attrs = append(rest.Attrs, a)
 			}
 		}
-		in.attributes(&rest, n, fs, e)
+		if class != nil || len(f.Classes) > 0 {
+			fs.OnClasses(func(cls *rt.ClassSet) {
+				if class != nil {
+					classSource(cls, fs, e, class)
+				}
+				for _, c := range f.Classes {
+					c := c
+					mask, always := maskOf(c.Cond)
+					cls.Toggle(fs, c.Name, mask, always, func() bool { return e.boolean(c.Cond) })
+				}
+			})
+		}
+		in.attributes(&rest, n, fs, e, nil)
 		return fs
 	}
+}
+
+// classSource puts one class attribute into the class set of a forward-attrs element.
+func classSource(cls *rt.ClassSet, s *rt.Scope, e *env, a *compiler.IAttr) {
+	if a.Parts == nil {
+		cls.Static(a.Static)
+		return
+	}
+	mask, always := partsMask(a.Parts)
+	cls.Value(s, mask, always, func() string { return e.parts(a.Parts) })
 }

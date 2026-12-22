@@ -257,7 +257,9 @@ type Target struct {
 	classes                []string
 	attrs, styles          map[string]string
 	forwardsValue, checked bool
-	value                  string
+	// owned holds what the caller writes, while the component writes its own.
+	owned HTMLSlots
+	value string
 }
 
 // Class adds the tokens of a class attribute value.
@@ -282,16 +284,37 @@ func put(m *map[string]string, k, v string) {
 }
 
 // Attr sets an attribute; a later call replaces the value.
-func (t *Target) Attr(name, value string) { put(&t.attrs, name, value) }
+func (t *Target) Attr(name, value string) {
+	if !t.owns(ForwardAttr(name)) {
+		put(&t.attrs, name, value)
+	}
+}
+
+func (t *Target) owns(mark string) bool {
+	_, ok := t.owned[mark]
+	return ok
+}
 
 // Style sets an inline style property.
-func (t *Target) Style(prop, value string) { put(&t.styles, prop, value) }
+func (t *Target) Style(prop, value string) {
+	if !t.owns(ForwardStyle(prop)) {
+		put(&t.styles, prop, value)
+	}
+}
 
 // Checked sets the value of a bind:checked.
-func (t *Target) Checked(v bool) { t.checked = v }
+func (t *Target) Checked(v bool) {
+	if !t.owns(ForwardAttr("checked")) {
+		t.checked = v
+	}
+}
 
 // Value sets the value of a bind:value.
-func (t *Target) Value(v string) { t.forwardsValue, t.value = true, v }
+func (t *Target) Value(v string) {
+	if !t.owns(ForwardAttr("value")) {
+		t.forwardsValue, t.value = true, v
+	}
+}
 
 // Bound returns the value set by [Target.Value]: the content of a textarea.
 func (t *Target) Bound() (string, bool) { return t.value, t.forwardsValue }
@@ -323,8 +346,16 @@ func (t *Target) Write(h *HTML, tag string) {
 	}
 }
 
+// NewTarget returns the collector for the forward-attrs element of c. Until
+// [HTML.Forward] it leaves out what the parent writes itself.
+func (h *HTML) NewTarget(c interface{ HTMLSlots() any }) *Target {
+	s, _ := c.HTMLSlots().(HTMLSlots)
+	return &Target{owned: s}
+}
+
 // Forward adds to t what the parent of c wrote on its tag.
 func (h *HTML) Forward(c interface{ HTMLSlots() any }, t *Target) {
+	t.owned = nil
 	if s, ok := c.HTMLSlots().(HTMLSlots); ok {
 		if fill := s[ForwardSlot]; fill != nil {
 			h.target = t

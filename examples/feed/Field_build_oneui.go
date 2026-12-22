@@ -15,9 +15,12 @@ func (c *Field) Build(parent, before oneui.NodeID) {
 	s := rt.NewScope(ctx, &c.Base)
 	n1 := ctx.CreateElement("input")
 	rt.Note(s, n1, "Field.html", 1, 1)
-	ctx.SetAttribute(n1, "type", "text")
-	ctx.SetAttribute(n1, "class", "field")
-	s.Forward(n1)
+	cls2 := s.Classes(n1)
+	if !s.ForwardsAttr("type") {
+		ctx.SetAttribute(n1, "type", "text")
+	}
+	cls2.Static("field")
+	s.Forward(n1, cls2)
 	s.Place(parent, n1, before)
 }
 

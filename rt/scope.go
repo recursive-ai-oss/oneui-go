@@ -120,6 +120,8 @@ type Scope struct {
 	slots    Slots
 	loose    []oneui.NodeID // anchors of blocks that are not at the top of the scope
 	dead     bool
+	// classes adds a caller's classes to the element it was forwarded to.
+	classes func(*ClassSet)
 	// running counts the run calls walking subs. While it is not zero a disposed sub scope leaves a
 	// nil behind (holes) so that the walk needs no copy of the slice; the last walk compacts it.
 	running int32
@@ -395,18 +397,34 @@ const ForwardSlot = "\x00forward"
 // ForwardStyle is the reserved slot name that marks an inline style property the caller sets.
 func ForwardStyle(prop string) string { return "\x00style:" + prop }
 
-// Forward applies the caller's attributes to n, the forward-attrs element of s. Their bindings
-// live in a scope of the caller, disposed with s.
-func (s *Scope) Forward(n oneui.NodeID) {
+// Forward applies the caller's attributes to n, the forward-attrs element of s,
+// whose classes are in cs. Their bindings live in a scope of the caller, disposed
+// with s.
+func (s *Scope) Forward(n oneui.NodeID, cs *ClassSet) {
 	if fill := s.slots[ForwardSlot]; fill != nil {
-		s.cleanups = append(s.cleanups, fill(n, 0).Dispose)
+		fs := fill(n, 0)
+		if fs.classes != nil {
+			fs.classes(cs)
+		}
+		s.cleanups = append(s.cleanups, fs.Dispose)
 	}
 }
 
-// Forwards reports whether the caller sets the inline style property prop, which the
-// component's own binding then leaves alone.
+// ForwardAttr is the reserved slot name that marks an attribute the caller writes,
+// "value" and "checked" included.
+func ForwardAttr(name string) string { return "\x00attr:" + name }
+
+// Forwards reports whether the caller writes the inline style property prop. A
+// name the caller writes is the caller's for as long as the element lives: the
+// component writes nothing under it.
 func (s *Scope) Forwards(prop string) bool {
 	_, ok := s.slots[ForwardStyle(prop)]
+	return ok
+}
+
+// ForwardsAttr is [Scope.Forwards] for an attribute name.
+func (s *Scope) ForwardsAttr(name string) bool {
+	_, ok := s.slots[ForwardAttr(name)]
 	return ok
 }
 

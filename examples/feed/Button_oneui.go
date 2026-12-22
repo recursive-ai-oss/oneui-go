@@ -64,7 +64,7 @@ func (c *Button) NotifyPressesChanged() { c.Invalidate(bitButtonPresses) }
 func (c *Button) RenderHTML(w io.Writer) error {
 	h, outer := rt.NewHTML(w)
 	h.Raw("<button")
-	a1 := &rt.Target{}
+	a1 := h.NewTarget(&c.Base)
 	a1.Class("btn " + c.Variant)
 	a1.Style("color", "red")
 	a1.Attr("data-presses", strconv.Itoa(c.Presses))

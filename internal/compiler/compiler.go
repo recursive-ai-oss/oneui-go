@@ -357,7 +357,7 @@ func (g *generator) checkDirectives(file, src string) {
 			return
 		}
 		g.add(Diagnostic{ID: "OUI0085", File: file, Line: line, Col: len(text) - len(t) + 1,
-			Msg: "templates take no @ directives, the line would be shown as text: delete it; components come from the imports of the component package"})
+			Msg: "templates take no @ directives, the line would be shown as text: delete it (components come from the imports of the component package), or write &#64; for a literal @"})
 	}
 }
 
@@ -403,7 +403,7 @@ func collectSlots(nodes []template.Node, acc []string) []string {
 func forwardTarget(nodes []template.Node) *template.Element {
 	for _, n := range nodes {
 		el, ok := n.(*template.Element)
-		if !ok || el.Tag == "svg" {
+		if !ok || el.Tag == "svg" || isEach(el) {
 			continue
 		}
 		if _, marked := el.Attr("forward-attrs"); marked && htmlElements[el.Tag] != nil {
@@ -414,6 +414,11 @@ func forwardTarget(nodes []template.Node) *template.Element {
 		}
 	}
 	return nil
+}
+
+func isEach(el *template.Element) bool {
+	_, ok := el.Attr("each")
+	return el.Tag == "template" && ok
 }
 
 // scopeID is the identifier in a component's data-oui-<id> scope attribute: a hash of the package

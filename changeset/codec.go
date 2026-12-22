@@ -57,9 +57,9 @@ func (cs ChangeSet) AppendJSON(dst []byte) []byte {
 }
 
 // MarshalJSON implements json.Marshaler with [ChangeSet.AppendJSON]. It
-// returns an error wrapping [ErrChangeSet] for a typed change the set's version
-// cannot carry, or one whose members disagree ([Change.CheckValue]), instead of
-// writing a set that means something else.
+// returns an error wrapping [ErrChangeSet] for a change that needs a newer
+// version than the set has, or a typed change whose members disagree
+// ([Change.CheckValue]), instead of writing a set that means something else.
 func (cs ChangeSet) MarshalJSON() ([]byte, error) {
 	if err := cs.checkTyped(); err != nil {
 		return nil, err

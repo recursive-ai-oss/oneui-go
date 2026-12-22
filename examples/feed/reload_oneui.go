@@ -13,7 +13,7 @@ import (
 
 // The package's own sources, for checking a reloaded template.
 //
-//go:embed Button.html Chip.html Feed.html Field.html button.go chip.go feed.go field.go
+//go:embed Button.html Check.html Chip.html Feed.html Field.html Pill.html Toolbar.html button.go chip.go feed.go field.go toolbar.go
 var oneuiReloadFiles embed.FS
 
 func init() {
@@ -21,10 +21,13 @@ func init() {
 		ImportPath: "recursiveai.org/go/oneui/examples/feed",
 		Files:      oneuiReloadFiles,
 		Components: map[string]func() oneui.Component{
-			"Button": func() oneui.Component { return &Button{} },
-			"Chip":   func() oneui.Component { return &Chip{} },
-			"Feed":   func() oneui.Component { return &Feed{} },
-			"Field":  func() oneui.Component { return &Field{} },
+			"Button":  func() oneui.Component { return &Button{} },
+			"Check":   func() oneui.Component { return &Check{} },
+			"Chip":    func() oneui.Component { return &Chip{} },
+			"Feed":    func() oneui.Component { return &Feed{} },
+			"Field":   func() oneui.Component { return &Field{} },
+			"Pill":    func() oneui.Component { return &Pill{} },
+			"Toolbar": func() oneui.Component { return &Toolbar{} },
 		},
 		Consts: map[string]any{
 			"ToneLoud":  ToneLoud,
@@ -39,6 +42,12 @@ func (c *Button) Build(parent, before oneui.NodeID) { reload.Build(c, "Button", 
 
 // Update brings the nodes bound to the state in dirty up to date.
 func (c *Button) Update(dirty uint64) { reload.Update(c, dirty) }
+
+// Build creates the nodes of Check from its template, which can be reloaded.
+func (c *Check) Build(parent, before oneui.NodeID) { reload.Build(c, "Check", parent, before) }
+
+// Update brings the nodes bound to the state in dirty up to date.
+func (c *Check) Update(dirty uint64) { reload.Update(c, dirty) }
 
 // Build creates the nodes of Chip from its template, which can be reloaded.
 func (c *Chip) Build(parent, before oneui.NodeID) { reload.Build(c, "Chip", parent, before) }
@@ -57,3 +66,15 @@ func (c *Field) Build(parent, before oneui.NodeID) { reload.Build(c, "Field", pa
 
 // Update brings the nodes bound to the state in dirty up to date.
 func (c *Field) Update(dirty uint64) { reload.Update(c, dirty) }
+
+// Build creates the nodes of Pill from its template, which can be reloaded.
+func (c *Pill) Build(parent, before oneui.NodeID) { reload.Build(c, "Pill", parent, before) }
+
+// Update brings the nodes bound to the state in dirty up to date.
+func (c *Pill) Update(dirty uint64) { reload.Update(c, dirty) }
+
+// Build creates the nodes of Toolbar from its template, which can be reloaded.
+func (c *Toolbar) Build(parent, before oneui.NodeID) { reload.Build(c, "Toolbar", parent, before) }
+
+// Update brings the nodes bound to the state in dirty up to date.
+func (c *Toolbar) Update(dirty uint64) { reload.Update(c, dirty) }

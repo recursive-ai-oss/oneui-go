@@ -61,18 +61,23 @@ func (c *Feed) Build(parent, before oneui.NodeID) {
 		rt.ForwardSlot: func(n, _ oneui.NodeID) *rt.Scope {
 			fs := s.Sub()
 			ctx.SetAttribute(n, "id", "save")
-			rt.ClassValue(fs, n, 1<<bitFeedKind, false, func() string { return "wide " + c.Kind })
 			ctx.SetStyle(n, "margin-left", "4px")
 			rt.AttrOpt(fs, n, "data-kind", 1<<bitFeedKind, false, func() string { return c.Kind })
 			ctx.SetAttribute(n, "aria-label", "Save")
-			rt.Class(fs, n, "busy", 1<<bitFeedPinned, false, func() bool { return c.Pinned })
+			fs.OnClasses(func(cls *rt.ClassSet) {
+				cls.Value(fs, 1<<bitFeedKind, false, func() string { return "wide " + c.Kind })
+				cls.Toggle(fs, "busy", 1<<bitFeedPinned, false, func() bool { return c.Pinned })
+			})
 			rt.Style(fs, n, "opacity", 1<<bitFeedFade, false, func() string { return c.Fade })
 			rt.Listen(fs, n, "click", func(e *oneui.Event) {
 				c.SetSaves(c.Saves + 1)
 			})
 			return fs
 		},
+		rt.ForwardAttr("id"):           nil,
 		rt.ForwardStyle("margin-left"): nil,
+		rt.ForwardAttr("data-kind"):    nil,
+		rt.ForwardAttr("aria-label"):   nil,
 		rt.ForwardStyle("opacity"):     nil,
 		"": func(parent, before oneui.NodeID) *rt.Scope {
 			slot := s.Sub()
@@ -90,6 +95,8 @@ func (c *Feed) Build(parent, before oneui.NodeID) {
 			rt.BindValue(fs, n, "input", 1<<bitFeedQuery, false, func() string { return c.Query }, func(v string) { c.SetQuery(v) })
 			return fs
 		},
+		rt.ForwardAttr("placeholder"): nil,
+		rt.ForwardAttr("value"):       nil,
 	})
 	s.Mount(parent, ch10, before, true)
 	n11 := ctx.CreateElement("p")

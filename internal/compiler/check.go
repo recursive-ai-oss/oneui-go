@@ -42,6 +42,8 @@ type checker struct {
 	custom bool
 	// forwarded is true once the template has its forward-attrs element.
 	forwarded bool
+	// rows counts the each blocks around the node being checked.
+	rows int
 	// into names the element of another component whose caller attributes are being checked, and
 	// intoType is that element's static type; into is empty otherwise.
 	into, intoType string

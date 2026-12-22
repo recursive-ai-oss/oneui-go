@@ -17,14 +17,19 @@ func (c *Button) Build(parent, before oneui.NodeID) {
 	s := rt.NewScope(ctx, &c.Base)
 	n1 := ctx.CreateElement("button")
 	rt.Note(s, n1, "Button.html", 1, 1)
-	rt.ClassValue(s, n1, 1<<bitButtonVariant, false, func() string { return "btn " + c.Variant })
-	ctx.SetStyle(n1, "color", "red")
-	rt.Attr(s, n1, "data-presses", 1<<bitButtonPresses, false, func() string { return strconv.Itoa(c.Presses) })
+	cls2 := s.Classes(n1)
+	cls2.Value(s, 1<<bitButtonVariant, false, func() string { return "btn " + c.Variant })
+	if !s.Forwards("color") {
+		ctx.SetStyle(n1, "color", "red")
+	}
+	if !s.ForwardsAttr("data-presses") {
+		rt.Attr(s, n1, "data-presses", 1<<bitButtonPresses, false, func() string { return strconv.Itoa(c.Presses) })
+	}
 	if !s.Forwards("opacity") {
 		rt.Style(s, n1, "opacity", 1<<bitButtonDim, false, func() string { return c.Dim })
 	}
 	rt.Listen(s, n1, "click", func(*oneui.Event) { c.Pressed() })
-	s.Forward(n1)
+	s.Forward(n1, cls2)
 	s.Slot("", n1, oneui.Append, false, func() {
 	})
 	s.Place(parent, n1, before)

@@ -558,7 +558,8 @@ func CheckDecl(name, value string) (id, msg string) {
 		return "", ""
 	}
 	for _, tok := range valueTokens(lv) {
-		if globalKeywords[tok] || spec.kw[tok] {
+		// A vendor keyword (cursor: -webkit-grab) is written as a fallback beside the standard one.
+		if globalKeywords[tok] || spec.kw[tok] || lname == "cursor" && strings.HasPrefix(tok, "-") {
 			continue
 		}
 		c := tok[0]

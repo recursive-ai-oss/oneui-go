@@ -1,28 +1,31 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 — 2026-12-22
 
 ### Added
 
-- Passing attributes through a component. Mark one HTML element of a template with the bare attribute `forward-attrs` and a caller writes on the component tag anything the component does not declare as a parameter: `class` and `class:x` (added to the element's own classes), `style` and `style:prop` (the caller's declaration wins), `id`, `data-*`, `aria-*` and any attribute of that element, `on:` listeners and `bind:value` / `bind:checked`. All of it is checked against the element at generate time: `OUI0088` for a misplaced marker, `OUI0089` for an attribute the element does not have. `RenderHTML` writes the same markup.
+- Passing attributes through a component. Mark one HTML element of a template with the bare attribute `forward-attrs` and a caller writes on the component tag anything the component does not declare as a parameter: `class` and `class:x` (added to the element's own classes), `style` and `style:prop` (the caller's declaration wins), `id`, `data-*`, `aria-*` and any attribute of that element, `on:` listeners and `bind:value` / `bind:checked`. All of it is checked against the element at generate time: `OUI0088` for a misplaced marker (one element per component, not inside `each`), `OUI0089` for an attribute the element does not have or one that differs from a parameter only in case. A name the caller writes belongs to the caller for as long as the element lives: the component's own binding of it stops writing. Classes are each side's own, so one both set stays until both drop it. `RenderHTML` writes the same markup.
 - `<window on:...>` and `<document on:...>`: listeners on the page's window and document, which create no node and live as long as the part of the template that holds them (`OUI0087` for other attributes or content). `changeset.WindowNode` and `DocumentNode` (`-1` and `-2` in JSON) name them in change-set protocol 5 (`changeset.VersionGlobal`): a set is version 5 only when it adds or removes such a listener, so sinks of versions 3 and 4 keep working until an application uses one. The reference document raises them with `RaiseOnWindow` and `RaiseOnDocument` (and events of nodes bubble to them), answers `WindowListens` and `DocumentListens`, and `changeset.Event` has `InnerWidth`, `InnerHeight` and `Hidden`. The browser backend listens on the real window and document.
 - Callback parameters may be written with pointer, slice and imported types (`{func(n *Note) { Open(n) }}`), and a component of another package may take callbacks of its own types.
 - Named string types as parameters: text with bindings (`Look="tone-{Kind}"`) converts, and a value of a named string, bool or number type can be shown, used as a class condition or bound with `bind:value`.
 - `touch-action` in component stylesheets.
-- `ui.CursorShape` has every keyword of CSS UI 4 (`CursorAuto`, `CursorNone` ... `CursorZoomOut`), and `ParseCursorShape` also reads CSS keywords. `cursor` in a component stylesheet is checked (`OUI0102`).
-- `OUI0085`: a line at the top of a template that is an `@word` directive of another template language, which would be shown as text.
+- `ui.CursorShape` has every keyword of CSS UI 4 (`CursorAuto`, `CursorNone` ... `CursorZoomOut`), and `ParseCursorShape` also reads CSS keywords.
 - A warning (`OUI0051`) for an `each` key that reads neither the item nor the index, so every row has the same key.
-- For generated code: `rt.ClassValue`, `rt.ParseInt`, `rt.ForwardSlot`, `rt.ForwardStyle`, `Scope.Forward`, `Scope.Forwards`, `rt.Target`, `HTML.Forward` and `HTML.Target`.
+- For generated code: `rt.ClassSet`, `rt.ParseInt`, `rt.ParseUint`, `rt.ListenValue`, `rt.ListenChecked`, `rt.ForwardSlot`, `rt.ForwardStyle`, `rt.ForwardAttr`, `Scope.Classes`, `Scope.OnClasses`, `Scope.Forward`, `Scope.Forwards`, `Scope.ForwardsAttr`, `rt.Target`, `HTML.NewTarget`, `HTML.Forward` and `HTML.Target`.
 
 ### Changed
 
-- The initial `cursor` of the `ui` package is `auto`. `Tree.Cursor` resolves it and never returns `CursorAuto`: the text beam over a text field, the arrow elsewhere.
+- The initial `cursor` of the `ui` package is `auto`: `Computed().Get("cursor")` returns `auto` for an element with none, where it returned `default`. `Tree.Cursor` resolves it and never returns `CursorAuto`: the text beam over a text field, where it returned `CursorDefault`, and the arrow elsewhere.
+- `changeset.MaxVersion` is 5. A sink of your own that checks against it must handle `WindowNode` and `DocumentNode` in listener changes, or compare with `VersionTyped`.
+- A line at the top of a template that is an `@word` directive of another template language, which was shown as text, is now the error `OUI0085`. Write `&#64;` for a literal `@`.
+- `cursor` in a component stylesheet is checked: an identifier that is neither a CSS UI 4 keyword, `hand` nor a vendor keyword (one starting with `-`) is now `OUI0102`.
 - The error for a duplicate `each` key names the two rows and the key. It still wraps `oneui.ErrDuplicateKey`, and the list keeps the rows it showed.
 - A `ui.TextMeasurer` must not keep the `*TextStyle` it is given after the call returns.
 
 ### Fixed
 
 - A named string, bool or number value in text, an attribute or a two-way binding, and a two-way binding to an integer type other than `int`, generated Go that did not compile.
+- A two-way binding to an unsigned value shows and reads the whole range of its type.
 
 ### Performance
 

@@ -40,6 +40,7 @@ type Type struct {
 	Name     string  // KRecord: the Go type name
 	Rec      *Record // KRecord
 	Untyped  bool    // an untyped constant: converts to any type of the same family
+	Unsigned bool    // KInt: an unsigned type, or one named over it
 	GoSource string  // the type as written in Go, used by the code generator
 	Params   []*Type // KFunc: the parameter types of a callback
 	Ptr      bool    // KRecord: a pointer to the struct
@@ -453,7 +454,7 @@ func constType(s *ast.ValueSpec, i int) *Type {
 func basicType(name string) *Type {
 	switch name {
 	case "int", "int8", "int16", "int32", "uint", "uint8", "uint16", "uint32", "uint64", "byte", "rune":
-		return &Type{Kind: KInt, GoSource: name}
+		return &Type{Kind: KInt, GoSource: name, Unsigned: name[0] == 'u' || name == "byte"}
 	case "int64":
 		return &Type{Kind: KInt64}
 	case "float32":

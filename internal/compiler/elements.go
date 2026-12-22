@@ -202,6 +202,10 @@ func (k *checker) attributes(el *template.Element, e *Elem, own map[string]bool,
 		name := a.Name
 		switch {
 		case name == "forward-attrs":
+			if k.rows > 0 {
+				k.diagPos("OUI0088", a.Pos, "forward-attrs goes on one element, not on a row of a list")
+				continue
+			}
 			if a.HasValue || svg || k.custom || k.forwarded || k.into != "" {
 				k.diagPos("OUI0088", a.Pos, "write forward-attrs once, with no value, on the HTML element that receives the caller's attributes")
 				continue
@@ -743,7 +747,9 @@ func (k *checker) each(el *template.Element, eachA *template.Attr) Item {
 		k.g.add(Diagnostic{ID: "OUI0051", Warn: true, File: k.file, Line: keyA.Pos.Line, Col: keyA.Pos.Col,
 			Msg: fmt.Sprintf("key={%s} is the same for every row, so a list of two or more items fails with a duplicate key: build it from %s", key.Src, item)})
 	}
+	k.rows++
 	body := k.block(el.Children)
+	k.rows--
 	k.sc = saved
 	return &Each{List: list, Item: item, Index: idx, Key: key, Elem: elem, Body: body}
 }
@@ -795,6 +801,10 @@ func (k *checker) componentTag(el *template.Element) Item {
 		}
 		f := c.field(a.Name)
 		if (f == nil || f.Role != RoleParam) && c.ForwardTag != "" {
+			if p := c.paramFold(a.Name); p != nil {
+				k.diagPos("OUI0089", a.Pos, "%s differs only in case from the parameter %s of %s; write %s", a.Name, p.Name, c.Name, p.Name)
+				continue
+			}
 			extra = append(extra, *a)
 			continue
 		}
@@ -1111,4 +1121,15 @@ func (k *checker) globalElement(el *template.Element) Item {
 	k.global = ""
 	g.Listen = e.Listen
 	return g
+}
+
+// paramFold is the parameter whose name equals name except for case, or nil. Attribute names are
+// written in lower case, so such a name is a slip and not an attribute to forward.
+func (c *Component) paramFold(name string) *Field {
+	for _, f := range c.Fields {
+		if f.Role == RoleParam && strings.EqualFold(f.Name, name) {
+			return f
+		}
+	}
+	return nil
 }

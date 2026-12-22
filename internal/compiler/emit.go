@@ -482,12 +482,22 @@ func (e *emitter) elem(el *Elem, sv string) string {
 	if el.Scoped {
 		e.w("ctx.SetAttribute(%s, %q, \"\")\n", n, "data-oui-"+e.c.scope)
 	}
+	if el.Forward {
+		e.forwardTargetAttrs(el, n, sv)
+	} else {
+		e.plainAttrs(el, n, sv)
+	}
+	e.refCall(el, n, sv)
+	if el.Proxy != nil {
+		e.proxySetup(el, n, sv)
+	}
+	e.block(el.Children, sv, n, "oneui.Append", false)
+	return n
+}
+
+// plainAttrs writes the attributes, classes, styles, listeners and bindings of an element.
+func (e *emitter) plainAttrs(el *Elem, n, sv string) {
 	for _, a := range el.Attrs {
-		if el.Forward && a.Name == "class" && a.Parts != nil {
-			// Setting the attribute would drop the classes a caller added.
-			e.classValue(n, sv, a)
-			continue
-		}
 		e.attr(n, sv, a)
 	}
 	e.typedProps(el, n, sv)
@@ -496,30 +506,72 @@ func (e *emitter) elem(el *Elem, sv string) string {
 		e.w("rt.Class(%s, %s, %q, %s, %v, func() bool { return %s })\n", sv, n, cl.Name, m, always, e.boolean(cl.Cond))
 	}
 	for _, st := range el.Styles {
-		m, always := e.maskOf(st.Expr)
-		if el.Forward {
-			e.w("if !%s.Forwards(%q) {\n", sv, st.Prop)
-		}
-		e.w("rt.Style(%s, %s, %q, %s, %v, func() string { return %s })\n", sv, n, st.Prop, m, always, e.str(st.Expr))
-		if el.Forward {
-			e.w("}\n")
-		}
+		e.style(n, sv, st)
 	}
 	for _, l := range el.Listen {
 		e.listener(n, sv, l)
 	}
 	for _, b := range el.Binds {
-		e.twoWay(n, sv, b)
+		e.twoWay(n, sv, b, false)
 	}
-	if el.Forward {
-		e.w("%s.Forward(%s)\n", sv, n)
+}
+
+func (e *emitter) style(n, sv string, st *StyleBind) {
+	m, always := e.maskOf(st.Expr)
+	e.w("rt.Style(%s, %s, %q, %s, %v, func() string { return %s })\n", sv, n, st.Prop, m, always, e.str(st.Expr))
+}
+
+// forwardTargetAttrs writes the component's own side of its forward-attrs element: every write
+// gives way to a caller that writes the same name, and classes are counted so that each side
+// removes only its own. The caller's side follows.
+func (e *emitter) forwardTargetAttrs(el *Elem, n, sv string) {
+	cls := e.id("cls")
+	e.w("%s := %s.Classes(%s)\n", cls, sv, n)
+	unless := func(method, name string, write func()) {
+		e.w("if !%s.%s(%q) {\n", sv, method, name)
+		write()
+		e.w("}\n")
 	}
-	e.refCall(el, n, sv)
-	if el.Proxy != nil {
-		e.proxySetup(el, n, sv)
+	for _, a := range el.Attrs {
+		switch a.Name {
+		case "class":
+			e.classSource(cls, sv, a)
+		case "style":
+			decls, _ := parseStaticStyle(a.Static)
+			for _, d := range decls {
+				unless("Forwards", d[0], func() { e.w("ctx.SetStyle(%s, %q, %q)\n", n, d[0], d[1]) })
+			}
+		default:
+			unless("ForwardsAttr", a.Name, func() { e.attr(n, sv, a) })
+		}
 	}
-	e.block(el.Children, sv, n, "oneui.Append", false)
-	return n
+	for _, cl := range el.Classes {
+		e.classToggle(cls, sv, cl)
+	}
+	for _, st := range el.Styles {
+		unless("Forwards", st.Prop, func() { e.style(n, sv, st) })
+	}
+	for _, l := range el.Listen {
+		e.listener(n, sv, l)
+	}
+	for _, b := range el.Binds {
+		e.twoWay(n, sv, b, true)
+	}
+	e.w("%s.Forward(%s, %s)\n", sv, n, cls)
+}
+
+func (e *emitter) classSource(cls, sv string, a *IAttr) {
+	if a.Parts == nil {
+		e.w("%s.Static(%q)\n", cls, a.Static)
+		return
+	}
+	m, always := e.maskOfParts(a.Parts)
+	e.w("%s.Value(%s, %s, %v, func() string { return %s })\n", cls, sv, m, always, e.partsString(a.Parts))
+}
+
+func (e *emitter) classToggle(cls, sv string, cl *ClassToggle) {
+	m, always := e.maskOf(cl.Cond)
+	e.w("%s.Toggle(%s, %q, %s, %v, func() bool { return %s })\n", cls, sv, cl.Name, m, always, e.boolean(cl.Cond))
 }
 
 func (e *emitter) attr(n, sv string, a *IAttr) {
@@ -546,58 +598,72 @@ func (e *emitter) attr(n, sv string, a *IAttr) {
 	}
 }
 
-// classValue binds the class attribute of a forward-attrs element token by token.
-func (e *emitter) classValue(n, sv string, a *IAttr) {
-	m, always := e.maskOfParts(a.Parts)
-	e.w("rt.ClassValue(%s, %s, %s, %v, func() string { return %s })\n", sv, n, m, always, e.partsString(a.Parts))
+// forwardMarks lists the reserved slot names that tell a component which names its caller
+// writes on the forward-attrs element.
+func forwardMarks(f *Elem) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(fn, name string) {
+		if m := fmt.Sprintf("rt.%s(%q)", fn, name); !seen[m] {
+			seen[m] = true
+			out = append(out, m)
+		}
+	}
+	for _, a := range f.Attrs {
+		switch a.Name {
+		case "class":
+		case "style":
+			decls, _ := parseStaticStyle(a.Static)
+			for _, d := range decls {
+				add("ForwardStyle", d[0])
+			}
+		default:
+			add("ForwardAttr", a.Name)
+		}
+	}
+	for _, st := range f.Styles {
+		add("ForwardStyle", st.Prop)
+	}
+	for _, b := range f.Binds {
+		add("ForwardAttr", b.Prop)
+	}
+	return out
 }
 
 // forward writes the slot entries that apply a caller's attributes to the child's forward-attrs
-// element: a fill that runs in a scope of the caller, and a mark for each style property the
-// caller owns.
+// element: a fill that runs in a scope of the caller, and the marks of the names it writes.
 func (e *emitter) forward(f *Elem, sv string) {
 	e.w("rt.ForwardSlot: func(n, _ oneui.NodeID) *rt.Scope {\nfs := %s.Sub()\n", sv)
-	var props []string
+	var class *IAttr
 	for _, a := range f.Attrs {
-		switch {
-		case a.Name == "class" && a.Parts == nil:
-			for _, c := range strings.Fields(a.Static) {
-				e.w("ctx.SetClass(n, %q, true)\n", c)
-			}
-		case a.Name == "class":
-			e.classValue("n", "fs", a)
-		default:
-			if a.Name == "style" {
-				decls, _ := parseStaticStyle(a.Static)
-				for _, d := range decls {
-					props = append(props, d[0])
-				}
-			}
+		if a.Name == "class" {
+			class = a
+		} else {
 			e.attr("n", "fs", a)
 		}
 	}
-	for _, cl := range f.Classes {
-		m, always := e.maskOf(cl.Cond)
-		e.w("rt.Class(fs, n, %q, %s, %v, func() bool { return %s })\n", cl.Name, m, always, e.boolean(cl.Cond))
+	if class != nil || len(f.Classes) > 0 {
+		e.w("fs.OnClasses(func(cls *rt.ClassSet) {\n")
+		if class != nil {
+			e.classSource("cls", "fs", class)
+		}
+		for _, cl := range f.Classes {
+			e.classToggle("cls", "fs", cl)
+		}
+		e.w("})\n")
 	}
 	for _, st := range f.Styles {
-		m, always := e.maskOf(st.Expr)
-		e.w("rt.Style(fs, n, %q, %s, %v, func() string { return %s })\n", st.Prop, m, always, e.str(st.Expr))
-		props = append(props, st.Prop)
+		e.style("n", "fs", st)
 	}
 	for _, l := range f.Listen {
 		e.listener("n", "fs", l)
 	}
 	for _, b := range f.Binds {
-		e.twoWay("n", "fs", b)
+		e.twoWay("n", "fs", b, false)
 	}
 	e.w("return fs\n},\n")
-	seen := map[string]bool{}
-	for _, p := range props {
-		if !seen[p] {
-			seen[p] = true
-			e.w("rt.ForwardStyle(%q): nil,\n", p)
-		}
+	for _, m := range forwardMarks(f) {
+		e.w("%s: nil,\n", m)
 	}
 }
 
@@ -658,7 +724,18 @@ func (e *emitter) listener(n, sv string, l *Listener) {
 	}
 }
 
-func (e *emitter) twoWay(n, sv string, b *TwoWay) {
+// twoWay writes a bind:. yields is set for the component's own binding on a forward-attrs
+// element, which only listens when a caller writes the same name.
+func (e *emitter) twoWay(n, sv string, b *TwoWay, yields bool) {
+	// binding names the runtime function to call, choosing it at run time when the binding yields.
+	binding := func(bind, listen string) string {
+		if !yields {
+			return bind
+		}
+		v := e.id("bind")
+		e.w("%s := %s\nif %s.ForwardsAttr(%q) {\n%s = %s\n}\n", v, bind, sv, b.Prop, v, listen)
+		return v
+	}
 	m, always := e.maskOf(b.Target)
 	get := e.expr(b.Target)
 	named := b.Target.Type.Pkg != nil
@@ -671,7 +748,7 @@ func (e *emitter) twoWay(n, sv string, b *TwoWay) {
 	}
 	target := e.assignable(b.Target)
 	if b.Prop == "checked" {
-		e.w("rt.BindChecked(%s, %s, %s, %v, func() bool { return %s }, func(v bool) { %s })\n", sv, n, m, always, e.boolean(b.Target), e.assignTo(b, to("v")))
+		e.w("%s(%s, %s, %s, %v, func() bool { return %s }, func(v bool) { %s })\n", binding("rt.BindChecked", "rt.ListenChecked"), sv, n, m, always, e.boolean(b.Target), e.assignTo(b, to("v")))
 		return
 	}
 	conv := "v"
@@ -680,29 +757,36 @@ func (e *emitter) twoWay(n, sv string, b *TwoWay) {
 	switch t.Kind {
 	case KInt:
 		e.imp("strconv")
-		if t.GoSource != "" && t.GoSource != "int" {
-			get = "int(" + get + ")"
+		sized := t.GoSource != "" && t.GoSource != "int"
+		switch {
+		case t.Unsigned:
+			getS = "strconv.FormatUint(uint64(" + get + "), 10)"
+		case sized:
+			getS = "strconv.Itoa(int(" + get + "))"
+		default:
+			getS = "strconv.Itoa(" + get + ")"
 		}
-		getS = "strconv.Itoa(" + get + ")"
 		parse := "x, err := strconv.Atoi(v); err == nil"
-		if t.GoSource != "" && t.GoSource != "int" {
+		if t.Unsigned {
+			parse = "x, ok := rt.ParseUint[" + e.goType(t) + "](v); ok"
+		} else if sized {
 			parse = "x, ok := rt.ParseInt[" + e.goType(t) + "](v); ok"
 		}
-		e.w("rt.BindValue(%s, %s, %q, %s, %v, func() string { return %s }, func(v string) {\n\tif %s {\n\t\t%s\n\t}\n})\n", sv, n, b.Event, m, always, getS, parse, e.assignTo(b, "x"))
+		e.w("%s(%s, %s, %q, %s, %v, func() string { return %s }, func(v string) {\n\tif %s {\n\t\t%s\n\t}\n})\n", binding("rt.BindValue", "rt.ListenValue"), sv, n, b.Event, m, always, getS, parse, e.assignTo(b, "x"))
 		return
 	case KInt64, KFloat32, KFloat64:
 		e.imp("strconv")
 		getS = "rt.Format(" + get + ")"
 		parse := map[Kind]string{KInt64: "strconv.ParseInt(v, 10, 64)", KFloat32: "strconv.ParseFloat(v, 32)", KFloat64: "strconv.ParseFloat(v, 64)"}[t.Kind]
 		cast := map[Kind]string{KInt64: "x", KFloat32: "float32(x)", KFloat64: "x"}[t.Kind]
-		e.w("rt.BindValue(%s, %s, %q, %s, %v, func() string { return %s }, func(v string) {\n\tif x, err := %s; err == nil {\n\t\t%s\n\t}\n})\n", sv, n, b.Event, m, always, getS, parse, e.assignTo(b, to(cast)))
+		e.w("%s(%s, %s, %q, %s, %v, func() string { return %s }, func(v string) {\n\tif x, err := %s; err == nil {\n\t\t%s\n\t}\n})\n", binding("rt.BindValue", "rt.ListenValue"), sv, n, b.Event, m, always, getS, parse, e.assignTo(b, to(cast)))
 		return
 	}
 	_ = target
 	if t.Kind == KString && named {
 		getS, conv = "string("+get+")", to("v")
 	}
-	e.w("rt.BindValue(%s, %s, %q, %s, %v, func() string { return %s }, func(v string) { %s })\n", sv, n, b.Event, m, always, getS, e.assignTo(b, conv))
+	e.w("%s(%s, %s, %q, %s, %v, func() string { return %s }, func(v string) { %s })\n", binding("rt.BindValue", "rt.ListenValue"), sv, n, b.Event, m, always, getS, e.assignTo(b, conv))
 }
 
 func (e *emitter) assignable(x *Expr) string { return e.expr(x) }

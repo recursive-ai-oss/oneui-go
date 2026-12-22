@@ -23,7 +23,7 @@ const ()
 func (c *Field) RenderHTML(w io.Writer) error {
 	h, outer := rt.NewHTML(w)
 	h.Raw("<input")
-	a1 := &rt.Target{}
+	a1 := h.NewTarget(&c.Base)
 	a1.Attr("type", "text")
 	a1.Class("field")
 	h.Forward(&c.Base, a1)

@@ -71,7 +71,12 @@ A component that wraps one element can hand the attributes of its tag to that el
 <Button Variant="primary" id="save" class="wide" aria-label="Save" on:click="Save" />
 ```
 
-The caller's `class` adds to the element's classes, its `style` declarations win over the element's, its handlers run beside the component's and its expressions read the caller's state. A name that is a parameter of the component stays a parameter.
+The caller's expressions read the caller's state, and its handlers run beside the component's.
+
+- A name the caller writes (an attribute, a style property, `bind:value` or `bind:checked`) belongs to the caller for as long as the element lives: the component's own binding of that name stops writing, also while the caller's value is false or empty.
+- Classes are each side's own. Either side adds and removes only the classes it wrote, so a class both set stays until both have dropped it.
+- A name that is a parameter of the component stays a parameter. One that differs from a parameter only in case (`disabled` for `Disabled`) is `OUI0089`.
+- One element per component takes the marker, and not a row of an `each` block (`OUI0088`).
 
 ## Window and document
 

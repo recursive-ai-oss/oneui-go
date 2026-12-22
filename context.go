@@ -22,7 +22,8 @@ const Append NodeID = 0
 const Root = changeset.Root
 
 // WindowNode and DocumentNode name the page's window and document in
-// [Context.AddListener]; see [changeset.WindowNode].
+// [Context.AddListener]; see [changeset.WindowNode]. A listener on either stays
+// until [Listener.Remove]: no node removal ends it.
 const (
 	WindowNode   = changeset.WindowNode
 	DocumentNode = changeset.DocumentNode
@@ -469,6 +470,10 @@ func (c *Context) Source(n NodeID) (SourceLocation, bool) {
 // AddListener reports events of DOM type typ on n to h. Handlers on one node
 // and type run in the order they were added. The sink is told once per node
 // and type, when the first handler is added.
+//
+// n may be [WindowNode] or [DocumentNode]. No node removal ends such a listener:
+// keep the returned [Listener] and call Remove when the component is disposed
+// ([Disposer]).
 func (c *Context) AddListener(n NodeID, typ string, h Handler) Listener {
 	c.nextL++
 	l := listener{id: c.nextL, typ: typ, h: h, node: n}

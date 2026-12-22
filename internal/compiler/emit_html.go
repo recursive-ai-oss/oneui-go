@@ -466,7 +466,7 @@ func textareaValue(el *Elem) *TwoWay {
 func (e *emitter) htarget(el *Elem) {
 	a := e.id("a")
 	e.hraw("<" + el.Tag)
-	e.hcode("%s := &rt.Target{}\n", a)
+	e.hcode("%s := h.NewTarget(&c.Base)\n", a)
 	e.htargetAttrs(a, el)
 	if el.Scoped {
 		e.w("%s.Attr(%q, \"\")\n", a, "data-oui-"+e.c.scope)
@@ -539,4 +539,7 @@ func (e *emitter) hforward(f *Elem) {
 	e.w("rt.ForwardSlot: func(h *rt.HTML) {\n%s := h.Target()\n_ = %s\n", a, a)
 	e.htargetAttrs(a, f)
 	e.w("},\n")
+	for _, m := range forwardMarks(f) {
+		e.w("%s: nil,\n", m)
+	}
 }

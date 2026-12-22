@@ -2,9 +2,7 @@ package rt
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
-	"strings"
 
 	"recursiveai.org/go/oneui"
 )
@@ -123,29 +121,6 @@ func Class(s *Scope, n oneui.NodeID, name string, mask uint64, always bool, f fu
 	s.addRunner(mask, always, b)
 }
 
-// ClassValue binds the tokens of a class attribute value to n one class at a time, so that
-// classes added to n from elsewhere stay.
-func ClassValue(s *Scope, n oneui.NodeID, mask uint64, always bool, f func() string) {
-	var last []string
-	ctx := s.Ctx
-	apply := func() {
-		next := strings.Fields(f())
-		for _, c := range last {
-			if !slices.Contains(next, c) {
-				ctx.SetClass(n, c, false)
-			}
-		}
-		for _, c := range next {
-			if !slices.Contains(last, c) {
-				ctx.SetClass(n, c, true)
-			}
-		}
-		last = next
-	}
-	apply()
-	s.add(mask, always, apply)
-}
-
 // Style binds inline style property prop of n to f; an empty value removes it.
 func Style(s *Scope, n oneui.NodeID, prop string, mask uint64, always bool, f func() string) {
 	last := f()
@@ -206,6 +181,18 @@ func BindChecked(s *Scope, n oneui.NodeID, mask uint64, always bool, get func() 
 		set(e.Checked)
 	})
 	s.cleanups = append(s.cleanups, l.Remove)
+}
+
+// ListenValue stands in for [BindValue] when a caller of a forward-attrs
+// element writes its value: the component still hears the input and writes
+// nothing.
+func ListenValue(s *Scope, n oneui.NodeID, event string, _ uint64, _ bool, _ func() string, set func(string)) {
+	Listen(s, n, event, func(e *oneui.Event) { set(e.Value) })
+}
+
+// ListenChecked is [ListenValue] for [BindChecked].
+func ListenChecked(s *Scope, n oneui.NodeID, _ uint64, _ bool, _ func() bool, set func(bool)) {
+	Listen(s, n, "change", func(e *oneui.Event) { set(e.Checked) })
 }
 
 // Listen adds a handler for DOM events of type typ on n.
@@ -275,10 +262,17 @@ func toUint64(v any) uint64 {
 	return v.(uint64)
 }
 
-// ParseInt parses the text of a two-way binding whose target is an integer
-// type other than int; ok is false for text that is not a number the type holds.
-func ParseInt[T ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64](v string) (T, bool) {
+// ParseInt parses the text of a two-way binding whose target is a signed
+// integer type other than int; ok is false for text that is not a number the type holds.
+func ParseInt[T ~int | ~int8 | ~int16 | ~int32 | ~int64](v string) (T, bool) {
 	x, err := strconv.Atoi(v)
 	y := T(x)
-	return y, err == nil && int(y) == x && (y < 0) == (x < 0)
+	return y, err == nil && int(y) == x
+}
+
+// ParseUint is [ParseInt] for the unsigned types.
+func ParseUint[T ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr](v string) (T, bool) {
+	x, err := strconv.ParseUint(v, 10, 64)
+	y := T(x)
+	return y, err == nil && uint64(y) == x
 }
