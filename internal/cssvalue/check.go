@@ -19,6 +19,9 @@ var accepted = map[string]string{
 	"overflow-block":     "overlay",
 	"ruby-overhang":      "none",
 	"font-size":          "<percentage>",
+	// Keywords the specification wants beside a length or a number.
+	"text-indent":        "[ hanging || each-line ]",
+	"border-image-slice": "fill",
 	"overflow-inline":    "overlay",
 }
 

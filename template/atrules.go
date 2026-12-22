@@ -273,7 +273,7 @@ func (p *cssParser) checkDescriptorRule(r *Rule) {
 		case syntax == nil:
 			fail(r.Start.Offset, "@property "+name+" needs a syntax descriptor")
 		case !quoted(syntax.Value):
-			fail(syntax.ValuePos.Offset, "syntax must be a quoted string, such as \"<length>\"")
+			fail(syntax.Pos.Offset, "syntax must be a quoted string, such as \"<length>\"")
 		default:
 			universal = strings.TrimSpace(syntax.Value[1:len(syntax.Value)-1]) == "*"
 		}
@@ -281,7 +281,7 @@ func (p *cssParser) checkDescriptorRule(r *Rule) {
 		case inherits == nil:
 			fail(r.Start.Offset, "@property "+name+" needs inherits: true or false")
 		case !strings.EqualFold(inherits.Value, "true") && !strings.EqualFold(inherits.Value, "false"):
-			fail(inherits.ValuePos.Offset, "inherits must be true or false")
+			fail(inherits.Pos.Offset, "inherits must be true or false")
 		}
 		if initial == nil && syntax != nil && quoted(syntax.Value) && !universal {
 			fail(r.Start.Offset, "@property "+name+" needs an initial-value unless its syntax is \"*\"")

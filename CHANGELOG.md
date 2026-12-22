@@ -9,6 +9,13 @@
 - Callback parameters may be written with pointer, slice and imported types (`{func(n *Note) { Open(n) }}`), and a component of another package may take callbacks of its own types.
 - Named string types as parameters: text with bindings (`Look="tone-{Kind}"`) converts, and a value of a named string, bool or number type can be shown, used as a class condition or bound with `bind:value`.
 - `touch-action` in component stylesheets.
+- CSS values are checked against each property's value definition in the CSS specifications (`OUI0102`): `width: banana`, `color: #xyz`, `position: stickyy`, `margin: 10pxx`, with the nearest keyword suggested. See [docs/css.md](docs/css.md). `template.CheckValue`.
+- CSS Nesting in component stylesheets, flattened and scoped by the generator; `@container` queries (`OUI0105`), `@property` and `@counter-style` rules (`OUI0106`).
+- The pseudo-classes and pseudo-elements of the renderer, the scroll controls of CSS Overflow 5 among them, and `OUI0104` for a property that does not apply to the pseudo-element a rule styles. `template.Lint`.
+- The properties the renderer computes: logical properties, `container`, `content-visibility`, `user-select`, scroll snapping and the rest of [docs/css-properties.md](docs/css-properties.md).
+- `<iframe>` in templates, its fixed values checked (`OUI0090`); `command`, `commandfor`, `closedby`, `popovertarget` on inputs, `autocorrect` and the other attributes of the HTML Standard that were missing.
+- A `<canvas>` `width` or `height` that is not a whole number is reported (`OUI0086`).
+- `oneui generate -strict` (`gen.Input.Strict`) makes errors of the warnings listed under Changed.
 - `ui.CursorShape` has every keyword of CSS UI 4 (`CursorAuto`, `CursorNone` ... `CursorZoomOut`), and `ParseCursorShape` also reads CSS keywords.
 - A warning (`OUI0051`) for an `each` key that reads neither the item nor the index, so every row has the same key.
 - For generated code: `rt.ClassSet`, `rt.ParseInt`, `rt.ParseUint`, `rt.ListenValue`, `rt.ListenChecked`, `rt.ForwardSlot`, `rt.ForwardStyle`, `rt.ForwardAttr`, `Scope.Classes`, `Scope.OnClasses`, `Scope.Forward`, `Scope.Forwards`, `Scope.ForwardsAttr`, `rt.Target`, `HTML.NewTarget`, `HTML.Forward` and `HTML.Target`.
@@ -17,8 +24,8 @@
 
 - The initial `cursor` of the `ui` package is `auto`: `Computed().Get("cursor")` returns `auto` for an element with none, where it returned `default`. `Tree.Cursor` resolves it and never returns `CursorAuto`: the text beam over a text field, where it returned `CursorDefault`, and the arrow elsewhere.
 - `changeset.MaxVersion` is 5. A sink of your own that checks against it must handle `WindowNode` and `DocumentNode` in listener changes, or compare with `VersionTyped`.
-- A line at the top of a template that is an `@word` directive of another template language, which was shown as text, is now the error `OUI0085`. Write `&#64;` for a literal `@`.
-- `cursor` in a component stylesheet is checked: an identifier that is neither a CSS UI 4 keyword, `hand` nor a vendor keyword (one starting with `-`) is now `OUI0102`.
+- Checks that would reject a template 1.1 accepted are warnings, and errors with `-strict`: a CSS value that does not fit its property (an unknown `cursor` among them), a pseudo-class, pseudo-element or `&` where nothing would apply it, a property a pseudo-element does not take, an `@word` line at the top of a template that would show as text (`OUI0085`; write `&#64;` for a literal `@`), and a canvas size the browser ignores.
+- An `.html` file with no component of its name, which stopped the build with `OUI0001`, is now a warning (an error with `-strict`), so a plain HTML data file can sit in the package.
 - The error for a duplicate `each` key names the two rows and the key. It still wraps `oneui.ErrDuplicateKey`, and the list keeps the rows it showed.
 - A `ui.TextMeasurer` must not keep the `*TextStyle` it is given after the call returns.
 
