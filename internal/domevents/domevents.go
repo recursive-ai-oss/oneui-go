@@ -81,12 +81,14 @@ func init() {
 	add(e, Focus, bubbles, "focusin focusout")
 
 	add(e, Plain, both, "submit reset selectstart")
+	// Selection API: selectionchange bubbles when fired at an element.
+	add(e, Plain, bubbles, "selectionchange")
 	add(e, Plain, bubbles, `select slotchange formdata beforematch fullscreenchange fullscreenerror
 		enterpictureinpicture leavepictureinpicture securitypolicyviolation
 		animationstart animationiteration animationend animationcancel
 		transitionrun transitionstart transitionend transitioncancel`)
 	add(e, Plain, cancelable, "cancel beforetoggle invalid contextlost command")
-	add(e, Plain, 0, "selectionchange scroll scrollend load error toggle close cuechange contextrestored resize")
+	add(e, Plain, 0, "scroll scrollend load error toggle close cuechange contextrestored resize")
 	// Media elements (HTML, media events) and text tracks.
 	add(e, Plain, 0, `abort canplay canplaythrough durationchange emptied ended loadeddata loadedmetadata
 		loadstart pause play playing progress ratechange seeked seeking stalled suspend timeupdate

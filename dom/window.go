@@ -31,7 +31,7 @@ func (d *Document) RaiseOnDocument(ev changeset.Event) (prevented bool) {
 		ev.Target = changeset.DocumentNode
 		d.global(changeset.DocumentNode, &ev)
 		// visibilitychange is the one type of the two that bubbles to the window by name (Page Visibility).
-		if !ev.PropagationStopped() && ev.Bubbles() {
+		if !ev.PropagationStopped() && ev.Bubbles() && ev.Type != "selectionchange" { // at the document it does not (Selection API)
 			d.global(changeset.WindowNode, &ev)
 		}
 	})

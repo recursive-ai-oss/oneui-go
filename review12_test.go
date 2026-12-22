@@ -3,6 +3,7 @@ package oneui_test
 import (
 	"errors"
 	"math"
+	"slices"
 	"testing"
 
 	"recursiveai.org/go/oneui"
@@ -45,5 +46,32 @@ func TestMediaRefusesNumbersThatAreNotFinite(t *testing.T) {
 	}
 	if s, err := m.State(); err != nil || s.CurrentTime != 0 || s.PlaybackRate != 1 {
 		t.Errorf("state %+v, %v", s, err)
+	}
+}
+
+// A parent hears the selectionchange of a text control (Selection API) and the
+// cancel of a file input (HTML), but not the cancel of a dialog.
+func TestSelectionChangeAndFileCancelBubble(t *testing.T) {
+	doc := dom.New()
+	ctx := oneui.New(doc)
+	box := built(ctx, "div")
+	var heard []string
+	ctx.Batch(func() {
+		for _, c := range [][]string{{"input", "text"}, {"input", "file"}, {"dialog", ""}} {
+			n := ctx.CreateElement(c[0])
+			if c[1] != "" {
+				ctx.SetAttribute(n, "type", c[1])
+			}
+			ctx.Insert(box.Node(), n, oneui.Append)
+		}
+		for _, typ := range []string{"selectionchange", "cancel"} {
+			ctx.AddListener(box.Node(), typ, func(e *oneui.Event) { heard = append(heard, e.Type) })
+		}
+	})
+	doc.SelectionChange("input[type=text]")
+	doc.Dispatch("input[type=file]", changeset.Event{Type: "cancel"})
+	doc.Dispatch("dialog", changeset.Event{Type: "cancel"})
+	if !slices.Equal(heard, []string{"selectionchange", "cancel"}) {
+		t.Errorf("heard %v", heard)
 	}
 }

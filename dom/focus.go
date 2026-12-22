@@ -256,7 +256,9 @@ func (d *Document) deliver(n *Node, ev changeset.Event) (prevented bool) {
 		return false
 	}
 	ev.Target = n.id
-	bubbles := ev.Bubbles()
+	// HTML, the file upload state: the cancel of a file input bubbles, unlike
+	// a dialog's.
+	bubbles := ev.Bubbles() || ev.Type == "cancel" && isFileInput(n)
 	for x := n; x != nil && x.id != changeset.Root; x = x.parent {
 		if d.nodes.get(x.id) != x {
 			break // removed by an earlier handler
@@ -634,4 +636,9 @@ func (d *Document) tab(from *Node, back bool) {
 	}
 	d.focusNode(next)
 	d.flushEvents()
+}
+
+func isFileInput(n *Node) bool {
+	t, _ := n.attrs.get("type")
+	return n.tag == "input" && strings.EqualFold(t, "file")
 }
