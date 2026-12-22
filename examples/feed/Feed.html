@@ -10,3 +10,11 @@
     </li>
   </template>
 </ul>
+<Button Variant="primary" id="save" class="wide {Kind}" class:busy="{Pinned}" style="margin-left: 4px" style:opacity="{Fade}"
+  data-kind="{Kind}" aria-label="Save" on:click="{Saves++}">Save</Button>
+<Field bind:value="Query" placeholder="Search" />
+<p class="query">{Query}</p>
+<template if="{Listening}">
+  <window on:keydown="{Keys++}" on:resize="Resized" />
+  <document on:visibilitychange="{Away = e.Hidden}" />
+</template>

@@ -38,6 +38,9 @@ type Event struct {
 	Modifiers     Modifiers
 	Value         string // the control's value after an input or change
 	Checked       bool
+	InnerWidth    float64 // resize on the window: the viewport's width, CSS px
+	InnerHeight   float64 // resize on the window: the viewport's height, CSS px
+	Hidden        bool    // visibilitychange: the page is hidden
 
 	stopped   bool
 	prevented bool

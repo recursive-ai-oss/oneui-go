@@ -3,6 +3,7 @@ package reloadimpl
 import (
 	"reflect"
 	"strconv"
+	"strings"
 
 	"recursiveai.org/go/oneui"
 	"recursiveai.org/go/oneui/internal/compiler"
@@ -282,6 +283,14 @@ func (in *instance) block(items compiler.Block, s *rt.Scope, e *env, parent, bef
 			in.eachBlock(it, s, e, parent, b, top)
 		case *compiler.Child:
 			in.child(it, s, e, parent, b, top)
+		case *compiler.Global:
+			target := oneui.WindowNode
+			if it.Document {
+				target = oneui.DocumentNode
+			}
+			for _, l := range it.Listen {
+				in.listener(l, target, s, e)
+			}
 		case *compiler.Slot:
 			fb := it.Fallback
 			s.Slot(it.Name, parent, b, top, func() { in.block(fb, s, e, parent, b, top, nil) })
@@ -301,6 +310,32 @@ func (in *instance) elem(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env,
 		id, _ := in.def.comp.Scope()
 		ctx.SetAttribute(n, "data-oui-"+id, "")
 	}
+	in.attributes(el, n, s, e)
+	if el.Proxy != nil {
+		in.proxy(el, n, s, e)
+	}
+	if el.Forward {
+		s.Forward(n)
+	}
+	if el.Ref != nil {
+		if r, ok := in.rv.Elem().FieldByName(el.Ref.Name).Addr().Interface().(*oneui.ElementRef); ok {
+			rt.Ref(s, r, n)
+		}
+	}
+	if el.RefExpr != nil {
+		// The item is a pointer, so the field is addressable.
+		if v := e.expr(el.RefExpr); v.CanAddr() {
+			if r, ok := v.Addr().Interface().(*oneui.ElementRef); ok {
+				rt.Ref(s, r, n)
+			}
+		}
+	}
+	return in.block(el.Children, s, e, n, 0, false, kr)
+}
+
+// attributes applies the attributes, classes, styles, listeners and bindings of el to n.
+func (in *instance) attributes(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env) {
+	ctx := in.ctx
 	for _, a := range el.Attrs {
 		a := a
 		if a.Name == "style" && a.Parts == nil {
@@ -315,6 +350,8 @@ func (in *instance) elem(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env,
 		}
 		mask, always := partsMask(a.Parts)
 		switch {
+		case el.Forward && a.Name == "class":
+			rt.ClassValue(s, n, mask, always, func() string { return e.parts(a.Parts) })
 		case a.Bool:
 			x := a.Parts[0].Expr
 			rt.BoolAttr(s, n, a.Name, mask, always, func() bool { return e.boolean(x) })
@@ -334,6 +371,9 @@ func (in *instance) elem(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env,
 	}
 	for _, st := range el.Styles {
 		st := st
+		if el.Forward && s.Forwards(st.Prop) {
+			continue
+		}
 		mask, always := maskOf(st.Expr)
 		rt.Style(s, n, st.Prop, mask, always, func() string { return e.str(st.Expr) })
 	}
@@ -343,23 +383,6 @@ func (in *instance) elem(el *compiler.Elem, n oneui.NodeID, s *rt.Scope, e *env,
 	for _, b := range el.Binds {
 		in.twoWay(b, n, s, e)
 	}
-	if el.Proxy != nil {
-		in.proxy(el, n, s, e)
-	}
-	if el.Ref != nil {
-		if r, ok := in.rv.Elem().FieldByName(el.Ref.Name).Addr().Interface().(*oneui.ElementRef); ok {
-			rt.Ref(s, r, n)
-		}
-	}
-	if el.RefExpr != nil {
-		// The item is a pointer, so the field is addressable.
-		if v := e.expr(el.RefExpr); v.CanAddr() {
-			if r, ok := v.Addr().Interface().(*oneui.ElementRef); ok {
-				rt.Ref(s, r, n)
-			}
-		}
-	}
-	return in.block(el.Children, s, e, n, 0, false, kr)
 }
 
 func (in *instance) listener(l *compiler.Listener, n oneui.NodeID, s *rt.Scope, e *env) {
@@ -546,8 +569,11 @@ func (in *instance) child(ch *compiler.Child, s *rt.Scope, e *env, parent, befor
 			in.guard(func() { set(name, literalValue(p.Literal)) })
 		}
 	}
-	if len(ch.Slots) > 0 {
+	if len(ch.Slots) > 0 || ch.Forward != nil {
 		slots := rt.Slots{}
+		if ch.Forward != nil {
+			in.forward(ch.Forward, s, e, slots)
+		}
 		for _, sl := range ch.Slots {
 			sl := sl
 			slots[sl.Name] = func(p, b oneui.NodeID) *rt.Scope {
@@ -561,4 +587,38 @@ func (in *instance) child(ch *compiler.Child, s *rt.Scope, e *env, parent, befor
 		}
 	}
 	s.Mount(parent, child, before, top)
+}
+
+// forward is the reload build's counterpart of the generated ForwardSlot entries.
+func (in *instance) forward(f *compiler.Elem, s *rt.Scope, e *env, slots rt.Slots) {
+	for _, a := range f.Attrs {
+		if a.Name == "style" && a.Parts == nil {
+			for _, d := range compiler.ParseStaticStyle(a.Static) {
+				slots[rt.ForwardStyle(d[0])] = nil
+			}
+		}
+	}
+	for _, st := range f.Styles {
+		slots[rt.ForwardStyle(st.Prop)] = nil
+	}
+	slots[rt.ForwardSlot] = func(n, _ oneui.NodeID) *rt.Scope {
+		fs := s.Sub()
+		rest := *f
+		rest.Attrs, rest.Children, rest.Scoped = nil, nil, false
+		for _, a := range f.Attrs {
+			a := a
+			if a.Name != "class" {
+				rest.Attrs = append(rest.Attrs, a)
+			} else if a.Parts == nil {
+				for _, c := range strings.Fields(a.Static) {
+					in.ctx.SetClass(n, c, true)
+				}
+			} else {
+				mask, always := partsMask(a.Parts)
+				rt.ClassValue(fs, n, mask, always, func() string { return e.parts(a.Parts) })
+			}
+		}
+		in.attributes(&rest, n, fs, e)
+		return fs
+	}
 }

@@ -156,6 +156,9 @@ type Component struct {
 	Ctor bool
 	// Hand is a component with no template: it takes any slot name.
 	Hand bool
+	// ForwardTag and ForwardType are the element the template marks with forward-attrs and its
+	// static type attribute; ForwardTag is empty when it marks none.
+	ForwardTag, ForwardType string
 
 	body    Block  // the checked template
 	scope   string // scope attribute identifier, when the component has a stylesheet

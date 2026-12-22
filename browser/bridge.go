@@ -43,6 +43,9 @@ type eventMessage struct {
 	Mods    uint8   `json:"mods"`
 	Value   string  `json:"value"`
 	Checked bool    `json:"checked"`
+	Width   float64 `json:"iw"`
+	Height  float64 `json:"ih"`
+	Hidden  bool    `json:"hidden"`
 }
 
 // DecodeEvent decodes the message the script sends for a DOM event: the node
@@ -66,13 +69,16 @@ func DecodeEvent(data []byte) (node changeset.NodeID, ev changeset.Event, err er
 	if m.Mods > 15 {
 		return 0, ev, fmt.Errorf("%w: modifiers %d", ErrBadEvent, m.Mods)
 	}
-	for _, f := range []float64{m.X, m.Y, m.DX, m.DY} {
+	for _, f := range []float64{m.X, m.Y, m.DX, m.DY, m.Width, m.Height} {
 		if math.IsNaN(f) || math.IsInf(f, 0) {
 			return 0, ev, fmt.Errorf("%w: coordinate", ErrBadEvent)
 		}
 	}
 	ev = changeset.Event{
 		Type:          m.Type,
+		InnerWidth:    m.Width,
+		InnerHeight:   m.Height,
+		Hidden:        m.Hidden,
 		Target:        changeset.NodeID(m.Target),
 		RelatedTarget: changeset.NodeID(m.Related),
 		ClientX:       m.X,

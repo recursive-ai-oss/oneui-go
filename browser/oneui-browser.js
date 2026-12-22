@@ -1,6 +1,6 @@
 // oneui-browser.js: the browser half of the oneui change-set bridge.
 //
-// It applies change sets (protocol 4, binary encoding) to the real DOM, reports DOM events back to the
+// It applies change sets (protocol 5, binary encoding) to the real DOM, reports DOM events back to the
 // Go runtime and answers the layout and focus questions of the Queries interface. The Go package
 // recursiveai.org/go/oneui/browser drives it; this file has no other dependency.
 //
@@ -144,7 +144,7 @@
     applyBytes(bytes, length) {
       const r = new Reader(bytes, length);
       const version = r.uvarint();
-      if (version < 1 || version > 4) throw new Error('unsupported protocol version ' + version);
+      if (version < 1 || version > 5) throw new Error('unsupported protocol version ' + version);
       r.uvarint(); // sequence
       const count = r.uvarint();
       if (count > MAX_CHANGES) throw new Error('too many changes');
@@ -308,8 +308,16 @@
       }
     }
 
+    // target resolves a listener's id: a node, or one of the two ids of protocol 5 that stand for
+    // the page's window and document.
+    target(id) {
+      if (id === 0xFFFFFFFF) return this.doc.defaultView;
+      if (id === 0xFFFFFFFE) return this.doc;
+      return this.node(id);
+    }
+
     addListener(id, type) {
-      const el = this.node(id);
+      const el = this.target(id);
       let byType = this.handlers.get(id);
       if (!byType) this.handlers.set(id, byType = new Map());
       if (byType.has(type)) return;
@@ -322,7 +330,7 @@
       const byType = this.handlers.get(id);
       const h = byType && byType.get(type);
       if (!h) return;
-      this.node(id).removeEventListener(type, h);
+      this.target(id).removeEventListener(type, h);
       byType.delete(type);
     }
 
@@ -334,6 +342,8 @@
       if ('deltaX' in e) { p.dx = e.deltaX; p.dy = e.deltaY; }
       if ('key' in e) { p.key = e.key; p.code = e.code; p.repeat = !!e.repeat; }
       p.mods = (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+      if (type === 'resize' && id === 0xFFFFFFFF) { p.iw = this.doc.defaultView.innerWidth; p.ih = this.doc.defaultView.innerHeight; }
+      if (type === 'visibilitychange') p.hidden = !!this.doc.hidden;
       if (type === 'input' || type === 'change') {
         if (t && 'value' in t) p.value = String(t.value);
         if (t && 'checked' in t) p.checked = !!t.checked;
@@ -431,7 +441,7 @@
     // dispose removes every listener the host added; the DOM itself stays.
     dispose() {
       for (const [id, byType] of this.handlers) {
-        const el = this.nodes.get(id);
+        const el = id >= 0xFFFFFFFE ? this.target(id) : this.nodes.get(id);
         if (el) for (const [type, h] of byType) el.removeEventListener(type, h);
       }
       this.handlers.clear();

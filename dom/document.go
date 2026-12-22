@@ -34,6 +34,8 @@ type Document struct {
 	events     []queued // raised during Apply, delivered when it ends
 	flushing   bool
 
+	window, document map[string]bool // the types listened for on the two global targets
+
 	viewport changeset.Size
 	resolver func(*Node) (changeset.Rect, bool)
 
@@ -225,6 +227,13 @@ func (d *Document) applyOne(cs changeset.ChangeSet, i int, focus *[]*Node) error
 		d.drop(n)
 	case changeset.SetAttribute, changeset.RemoveAttribute, changeset.SetText, changeset.AddClass, changeset.RemoveClass,
 		changeset.SetStyle, changeset.RemoveStyle, changeset.SetProperty, changeset.AddListener, changeset.RemoveListener:
+		if c.Node >= changeset.DocumentNode && (c.Kind == changeset.AddListener || c.Kind == changeset.RemoveListener) {
+			if cs.Version < changeset.VersionGlobal {
+				return d.fail(cs, i, "a window or document listener needs version %d", changeset.VersionGlobal)
+			}
+			d.listenGlobal(c.Node, c.Name, c.Kind == changeset.AddListener)
+			return nil
+		}
 		n, err := d.get(cs, i, c.Node)
 		if err != nil {
 			return err

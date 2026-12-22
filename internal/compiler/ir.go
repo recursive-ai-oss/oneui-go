@@ -96,6 +96,15 @@ type Elem struct {
 	Children Block
 	Pos      template.Pos
 	Scoped   bool
+	// Forward marks the element with forward-attrs: it receives the attributes a caller writes on
+	// the component's tag.
+	Forward bool
+}
+
+// Global is a <window> or <document> element: listeners with no node of their own.
+type Global struct {
+	Document bool
+	Listen   []*Listener
 }
 
 // TypedProp is a property of a typed custom element set from markup.
@@ -191,7 +200,10 @@ type Child struct {
 	Comp   *Component
 	Params []*ChildParam
 	Slots  []*SlotFill
-	Pos    template.Pos
+	// Forward holds the attributes and directives passed to the child's forward-attrs element,
+	// checked against that element; nil when the caller passes none.
+	Forward *Elem
+	Pos     template.Pos
 }
 
 // ChildParam sets one parameter of a child component.

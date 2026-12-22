@@ -40,6 +40,13 @@ type checker struct {
 	scoped bool
 	// custom is true while the attributes of a custom element are checked.
 	custom bool
+	// forwarded is true once the template has its forward-attrs element.
+	forwarded bool
+	// into names the element of another component whose caller attributes are being checked, and
+	// intoType is that element's static type; into is empty otherwise.
+	into, intoType string
+	// global is "window" or "document" while the listeners of that element are checked.
+	global string
 	// proxy is the typed description of the custom element whose attributes are checked.
 	proxy *Proxy
 }

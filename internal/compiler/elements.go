@@ -128,6 +128,9 @@ func (k *checker) element(el *template.Element) Item {
 	if tag == "slot" {
 		return k.slot(el)
 	}
+	if !k.svg && (tag == "window" || tag == "document") {
+		return k.globalElement(el)
+	}
 	if k.svg || tag == "svg" {
 		return k.svgElement(el)
 	}
@@ -190,7 +193,7 @@ func (k *checker) svgElement(el *template.Element) Item {
 
 // attributes checks every attribute of a plain element.
 func (k *checker) attributes(el *template.Element, e *Elem, own map[string]bool, svg bool) {
-	typeAttr := ""
+	typeAttr := k.intoType
 	if a, ok := el.Attr("type"); ok && len(a.Value) == 1 && a.Value[0].Expr == nil {
 		typeAttr = a.Value[0].Lit
 	}
@@ -198,6 +201,12 @@ func (k *checker) attributes(el *template.Element, e *Elem, own map[string]bool,
 		a := &el.Attrs[i]
 		name := a.Name
 		switch {
+		case name == "forward-attrs":
+			if a.HasValue || svg || k.custom || k.forwarded || k.into != "" {
+				k.diagPos("OUI0088", a.Pos, "write forward-attrs once, with no value, on the HTML element that receives the caller's attributes")
+				continue
+			}
+			k.forwarded, e.Forward = true, true
 		case strings.Contains(name, ":"):
 			k.directive(el, e, a, typeAttr)
 		case name == "ref":
@@ -209,6 +218,10 @@ func (k *checker) attributes(el *template.Element, e *Elem, own map[string]bool,
 		default:
 			if len(name) > 2 && strings.HasPrefix(name, "on") && eventPayload[name[2:]] != "" && !svg && !k.custom {
 				k.diagPos("OUI0014", a.Pos, "write on:%s=\"Handler\" instead of the HTML attribute %s", name[2:], name)
+				continue
+			}
+			if !k.attrAllowed(name, own, svg) && k.into != "" {
+				k.diagPos("OUI0089", a.Pos, "%s has no attribute %s; it is not a parameter either", k.into, name)
 				continue
 			}
 			if !k.attrAllowed(name, own, svg) {
@@ -334,6 +347,9 @@ func (k *checker) listener(e *Elem, a *template.Attr, event string, eventPos tem
 		}
 	}
 	payload, ok := eventPayload[event]
+	if own, found := globalEvents[k.global][event]; found {
+		payload, ok = own, true
+	}
 	if !ok && k.custom && event != "" {
 		// Custom elements raise events of any name; the payload is the plain DOM event.
 		payload, ok = "DomEvent", true
@@ -766,13 +782,22 @@ func (k *checker) componentTag(el *template.Element) Item {
 	}
 	ch := &Child{Comp: c, Pos: el.Pos}
 	seen := map[string]bool{}
+	var extra []template.Attr
 	for i := range el.Attrs {
 		a := &el.Attrs[i]
 		if a.Name == "ref" {
 			k.diagPos("OUI0070", a.Pos, "ref goes on elements, not components")
 			continue
 		}
+		if a.Name == "forward-attrs" {
+			k.diagPos("OUI0088", a.Pos, "forward-attrs goes on an HTML element in a component's template, not on a component tag")
+			continue
+		}
 		f := c.field(a.Name)
+		if (f == nil || f.Role != RoleParam) && c.ForwardTag != "" {
+			extra = append(extra, *a)
+			continue
+		}
 		if f == nil || f.Role != RoleParam {
 			k.diagPos("OUI0060", a.Pos, "%s has no parameter %s; mark the field `oneui:\"param\"`", c.Name, a.Name)
 			continue
@@ -786,6 +811,9 @@ func (k *checker) componentTag(el *template.Element) Item {
 		if f.Role == RoleParam && f.Required && !seen[f.Name] {
 			k.diagPos("OUI0061", el.Pos, "%s needs the parameter %s", c.Name, f.Name)
 		}
+	}
+	if len(extra) > 0 {
+		ch.Forward = k.forwardedAttrs(c, el, extra)
 	}
 	// slot content
 	var def []template.Node
@@ -1036,4 +1064,51 @@ func constantKey(x *Expr) bool {
 		return !calls
 	})
 	return !calls
+}
+
+// forwardedAttrs checks what a caller writes on a component tag for the component's
+// forward-attrs element, as attributes and directives of that element with the caller's names.
+func (k *checker) forwardedAttrs(c *Component, el *template.Element, attrs []template.Attr) *Elem {
+	fake := &template.Element{Tag: c.ForwardTag, Pos: el.Pos, Attrs: attrs}
+	e := &Elem{Tag: c.ForwardTag, Pos: el.Pos}
+	k.into, k.intoType = "the <"+c.ForwardTag+"> of "+c.Name, c.ForwardType
+	k.attributes(fake, e, htmlElements[c.ForwardTag], false)
+	k.into, k.intoType = "", ""
+	return e
+}
+
+// globalEvents are the events only the window or the document has, with their payload kinds; both
+// also take every element event.
+var globalEvents = map[string]map[string]string{
+	"window": {
+		"resize": "ResizeEvent", "beforeprint": "DomEvent", "afterprint": "DomEvent", "online": "DomEvent",
+		"offline": "DomEvent", "languagechange": "DomEvent", "pageshow": "DomEvent", "pagehide": "DomEvent",
+		"visibilitychange": "VisibilityChangeEvent",
+	},
+	"document": {"visibilitychange": "VisibilityChangeEvent", "fullscreenchange": "DomEvent", "fullscreenerror": "DomEvent"},
+}
+
+// globalElement checks <window> and <document>: only on: attributes and no content (OUI0087).
+func (k *checker) globalElement(el *template.Element) Item {
+	g := &Global{Document: el.Tag == "document"}
+	e := &Elem{Tag: el.Tag, Pos: el.Pos}
+	for _, n := range el.Children {
+		if t, ok := n.(*template.Text); ok && isBlank(t) {
+			continue
+		}
+		k.diagPos("OUI0087", el.Pos, "<%s> takes no content: it is only a place for on: listeners", el.Tag)
+		break
+	}
+	k.global = el.Tag
+	for i := range el.Attrs {
+		a := &el.Attrs[i]
+		if !strings.HasPrefix(a.Name, "on:") {
+			k.diagPos("OUI0087", a.Pos, "<%s> takes only on: attributes, not %s", el.Tag, a.Name)
+			continue
+		}
+		k.directive(el, e, a, "")
+	}
+	k.global = ""
+	g.Listen = e.Listen
+	return g
 }

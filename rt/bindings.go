@@ -2,7 +2,9 @@ package rt
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 
 	"recursiveai.org/go/oneui"
 )
@@ -119,6 +121,29 @@ func Class(s *Scope, n oneui.NodeID, name string, mask uint64, always bool, f fu
 		b.ctx.SetClass(n, name, true)
 	}
 	s.addRunner(mask, always, b)
+}
+
+// ClassValue binds the tokens of a class attribute value to n one class at a time, so that
+// classes added to n from elsewhere stay.
+func ClassValue(s *Scope, n oneui.NodeID, mask uint64, always bool, f func() string) {
+	var last []string
+	ctx := s.Ctx
+	apply := func() {
+		next := strings.Fields(f())
+		for _, c := range last {
+			if !slices.Contains(next, c) {
+				ctx.SetClass(n, c, false)
+			}
+		}
+		for _, c := range next {
+			if !slices.Contains(last, c) {
+				ctx.SetClass(n, c, true)
+			}
+		}
+		last = next
+	}
+	apply()
+	s.add(mask, always, apply)
 }
 
 // Style binds inline style property prop of n to f; an empty value removes it.

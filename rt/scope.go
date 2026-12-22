@@ -386,6 +386,30 @@ func (s *Scope) Slot(name string, parent, before oneui.NodeID, top bool, fallbac
 	}
 }
 
+// ---- forwarded attributes -------------------------------------------------------------------
+
+// ForwardSlot is the reserved slot name under which a caller passes what it wrote on a component
+// tag for the component's forward-attrs element.
+const ForwardSlot = "\x00forward"
+
+// ForwardStyle is the reserved slot name that marks an inline style property the caller sets.
+func ForwardStyle(prop string) string { return "\x00style:" + prop }
+
+// Forward applies the caller's attributes to n, the forward-attrs element of s. Their bindings
+// live in a scope of the caller, disposed with s.
+func (s *Scope) Forward(n oneui.NodeID) {
+	if fill := s.slots[ForwardSlot]; fill != nil {
+		s.cleanups = append(s.cleanups, fill(n, 0).Dispose)
+	}
+}
+
+// Forwards reports whether the caller sets the inline style property prop, which the
+// component's own binding then leaves alone.
+func (s *Scope) Forwards(prop string) bool {
+	_, ok := s.slots[ForwardStyle(prop)]
+	return ok
+}
+
 // ---- if blocks ------------------------------------------------------------------------------
 
 type ifBlock struct {

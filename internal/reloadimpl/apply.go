@@ -181,6 +181,15 @@ func (w *walker) block(b compiler.Block) {
 			w.expr1(it.List)
 			w.expr1(it.Key)
 			w.block(it.Body)
+		case *compiler.Global:
+			for _, l := range it.Listen {
+				if w.handler != nil {
+					w.handler(l)
+				}
+				if l.Inline != nil && w.stmts != nil {
+					w.stmts(l.Inline)
+				}
+			}
 		case *compiler.Child:
 			if w.child != nil {
 				w.child(it)
@@ -194,6 +203,9 @@ func (w *walker) block(b compiler.Block) {
 			}
 			for _, s := range it.Slots {
 				w.block(s.Body)
+			}
+			if it.Forward != nil {
+				w.block(compiler.Block{it.Forward})
 			}
 		case *compiler.Slot:
 			w.block(it.Fallback)

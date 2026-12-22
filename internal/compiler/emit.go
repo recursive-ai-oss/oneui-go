@@ -289,6 +289,14 @@ func (e *emitter) block(items Block, sv, parent, before string, top bool) {
 			e.eachBlock(it, sv, parent, before, top)
 		case *Child:
 			e.child(it, sv, parent, before, top)
+		case *Global:
+			for _, l := range it.Listen {
+				if it.Document {
+					e.listener("oneui.DocumentNode", sv, l)
+				} else {
+					e.listener("oneui.WindowNode", sv, l)
+				}
+			}
 		case *Slot:
 			e.w("%s.Slot(%q, %s, %s, %v, func() {\n", sv, it.Name, parent, before, top)
 			e.block(it.Fallback, sv, parent, before, top)
@@ -475,6 +483,11 @@ func (e *emitter) elem(el *Elem, sv string) string {
 		e.w("ctx.SetAttribute(%s, %q, \"\")\n", n, "data-oui-"+e.c.scope)
 	}
 	for _, a := range el.Attrs {
+		if el.Forward && a.Name == "class" && a.Parts != nil {
+			// Setting the attribute would drop the classes a caller added.
+			e.classValue(n, sv, a)
+			continue
+		}
 		e.attr(n, sv, a)
 	}
 	e.typedProps(el, n, sv)
@@ -484,13 +497,22 @@ func (e *emitter) elem(el *Elem, sv string) string {
 	}
 	for _, st := range el.Styles {
 		m, always := e.maskOf(st.Expr)
+		if el.Forward {
+			e.w("if !%s.Forwards(%q) {\n", sv, st.Prop)
+		}
 		e.w("rt.Style(%s, %s, %q, %s, %v, func() string { return %s })\n", sv, n, st.Prop, m, always, e.str(st.Expr))
+		if el.Forward {
+			e.w("}\n")
+		}
 	}
 	for _, l := range el.Listen {
 		e.listener(n, sv, l)
 	}
 	for _, b := range el.Binds {
 		e.twoWay(n, sv, b)
+	}
+	if el.Forward {
+		e.w("%s.Forward(%s)\n", sv, n)
 	}
 	e.refCall(el, n, sv)
 	if el.Proxy != nil {
@@ -521,6 +543,61 @@ func (e *emitter) attr(n, sv string, a *IAttr) {
 		e.w("rt.AttrOpt(%s, %s, %q, %s, %v, func() string { return %s })\n", sv, n, a.Name, m, always, e.partsString(a.Parts))
 	default:
 		e.w("rt.Attr(%s, %s, %q, %s, %v, func() string { return %s })\n", sv, n, a.Name, m, always, e.partsString(a.Parts))
+	}
+}
+
+// classValue binds the class attribute of a forward-attrs element token by token.
+func (e *emitter) classValue(n, sv string, a *IAttr) {
+	m, always := e.maskOfParts(a.Parts)
+	e.w("rt.ClassValue(%s, %s, %s, %v, func() string { return %s })\n", sv, n, m, always, e.partsString(a.Parts))
+}
+
+// forward writes the slot entries that apply a caller's attributes to the child's forward-attrs
+// element: a fill that runs in a scope of the caller, and a mark for each style property the
+// caller owns.
+func (e *emitter) forward(f *Elem, sv string) {
+	e.w("rt.ForwardSlot: func(n, _ oneui.NodeID) *rt.Scope {\nfs := %s.Sub()\n", sv)
+	var props []string
+	for _, a := range f.Attrs {
+		switch {
+		case a.Name == "class" && a.Parts == nil:
+			for _, c := range strings.Fields(a.Static) {
+				e.w("ctx.SetClass(n, %q, true)\n", c)
+			}
+		case a.Name == "class":
+			e.classValue("n", "fs", a)
+		default:
+			if a.Name == "style" {
+				decls, _ := parseStaticStyle(a.Static)
+				for _, d := range decls {
+					props = append(props, d[0])
+				}
+			}
+			e.attr("n", "fs", a)
+		}
+	}
+	for _, cl := range f.Classes {
+		m, always := e.maskOf(cl.Cond)
+		e.w("rt.Class(fs, n, %q, %s, %v, func() bool { return %s })\n", cl.Name, m, always, e.boolean(cl.Cond))
+	}
+	for _, st := range f.Styles {
+		m, always := e.maskOf(st.Expr)
+		e.w("rt.Style(fs, n, %q, %s, %v, func() string { return %s })\n", st.Prop, m, always, e.str(st.Expr))
+		props = append(props, st.Prop)
+	}
+	for _, l := range f.Listen {
+		e.listener("n", "fs", l)
+	}
+	for _, b := range f.Binds {
+		e.twoWay("n", "fs", b)
+	}
+	e.w("return fs\n},\n")
+	seen := map[string]bool{}
+	for _, p := range props {
+		if !seen[p] {
+			seen[p] = true
+			e.w("rt.ForwardStyle(%q): nil,\n", p)
+		}
 	}
 }
 
@@ -829,8 +906,11 @@ func (e *emitter) child(ch *Child, sv, parent, before string, top bool) {
 			e.w("%s.Set%s(%s)\n", v, name, p.Literal)
 		}
 	}
-	if len(ch.Slots) > 0 {
+	if len(ch.Slots) > 0 || ch.Forward != nil {
 		e.w("rt.SetSlots(%s, rt.Slots{\n", v)
+		if ch.Forward != nil {
+			e.forward(ch.Forward, sv)
+		}
 		for _, sl := range ch.Slots {
 			np, nb, ss := "parent", "before", "slot"
 			e.w("%q: func(%s, %s oneui.NodeID) *rt.Scope {\n%s := %s.Sub()\n", sl.Name, np, nb, ss, sv)

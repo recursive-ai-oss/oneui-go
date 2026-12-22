@@ -320,6 +320,12 @@ func (g *generator) loadTemplates(p *Package, report bool) []*Component {
 			}
 		} else {
 			c.Slots = collectSlots(tree.Children, nil)
+			if el := forwardTarget(tree.Children); el != nil {
+				c.ForwardTag = el.Tag
+				if a, ok := el.Attr("type"); ok && len(a.Value) == 1 && a.Value[0].Expr == nil {
+					c.ForwardType = a.Value[0].Lit
+				}
+			}
 		}
 		if css, ok := g.in.Files[path.Join(p.Dir, name+".css")]; ok {
 			pt.css, pt.cssF = css, g.display(p, name+".css")
@@ -390,6 +396,24 @@ func collectSlots(nodes []template.Node, acc []string) []string {
 		acc = collectSlots(el.Children, acc)
 	}
 	return acc
+}
+
+// forwardTarget is the first plain HTML element, in document order, that carries forward-attrs.
+// Misplaced markers are reported when the template is checked (OUI0088).
+func forwardTarget(nodes []template.Node) *template.Element {
+	for _, n := range nodes {
+		el, ok := n.(*template.Element)
+		if !ok || el.Tag == "svg" {
+			continue
+		}
+		if _, marked := el.Attr("forward-attrs"); marked && htmlElements[el.Tag] != nil {
+			return el
+		}
+		if found := forwardTarget(el.Children); found != nil {
+			return found
+		}
+	}
+	return nil
 }
 
 // scopeID is the identifier in a component's data-oui-<id> scope attribute: a hash of the package

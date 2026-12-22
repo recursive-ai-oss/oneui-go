@@ -260,6 +260,13 @@ func (d *Document) deliver(n *Node, ev changeset.Event) (prevented bool) {
 			break
 		}
 	}
+	// DOM Standard, "get the parent": the document and then the window end the path.
+	if bubbles && !ev.PropagationStopped() {
+		d.global(changeset.DocumentNode, &ev)
+		if !ev.PropagationStopped() {
+			d.global(changeset.WindowNode, &ev)
+		}
+	}
 	return ev.DefaultPrevented()
 }
 

@@ -182,8 +182,11 @@ func (e *emitter) hchild(ch *Child) {
 			e.w("%s.Set%s(%s)\n", v, name, p.Literal)
 		}
 	}
-	if len(ch.Slots) > 0 {
+	if len(ch.Slots) > 0 || ch.Forward != nil {
 		e.w("rt.SetHTMLSlots(%s, rt.HTMLSlots{\n", v)
+		if ch.Forward != nil {
+			e.hforward(ch.Forward)
+		}
 		for _, sl := range ch.Slots {
 			e.w("%q: func(h *rt.HTML) {\n", sl.Name)
 			e.hblock(sl.Body)
@@ -202,6 +205,10 @@ type hattr struct {
 }
 
 func (e *emitter) helem(el *Elem) {
+	if el.Forward {
+		e.htarget(el)
+		return
+	}
 	e.hraw("<" + el.Tag)
 
 	// class: the tokens of the class attribute, then each toggle that is on, once.
@@ -434,15 +441,11 @@ func (e *emitter) hbound(b *TwoWay, attr bool) {
 	if attr {
 		esc = "h.Attr"
 	}
-	get := e.expr(b.Target)
-	switch b.Target.Type.Kind {
-	case KInt:
-		e.hcode("h.Int(%s)\n", get)
-	case KInt64, KFloat32, KFloat64:
-		e.hcode("%s(rt.Format(%s))\n", esc, get)
-	default:
-		e.hcode("%s(%s)\n", esc, get)
+	if t := b.Target.Type; t.Kind == KInt && (t.GoSource == "" || t.GoSource == "int") {
+		e.hcode("h.Int(%s)\n", e.expr(b.Target))
+		return
 	}
+	e.hcode("%s(%s)\n", esc, e.str(b.Target))
 }
 
 // textareaValue returns the value binding of a textarea, whose text content is the value.
@@ -456,4 +459,84 @@ func textareaValue(el *Elem) *TwoWay {
 		}
 	}
 	return nil
+}
+
+// htarget renders a forward-attrs element: its attributes are collected first, so that the
+// caller's can be merged into them.
+func (e *emitter) htarget(el *Elem) {
+	a := e.id("a")
+	e.hraw("<" + el.Tag)
+	e.hcode("%s := &rt.Target{}\n", a)
+	e.htargetAttrs(a, el)
+	if el.Scoped {
+		e.w("%s.Attr(%q, \"\")\n", a, "data-oui-"+e.c.scope)
+	}
+	e.w("h.Forward(&c.Base, %s)\n%s.Write(h, %q)\n", a, a, el.Tag)
+	e.hraw(">")
+	if voidElements[el.Tag] {
+		return
+	}
+	if el.Tag == "textarea" {
+		e.hcode("if v, ok := %s.Bound(); ok {\nh.Text(v)\n} else {\n", a)
+		if b := textareaValue(el); b != nil {
+			e.hbound(b, false)
+		} else {
+			e.hblock(el.Children)
+		}
+		e.hflush()
+		e.w("}\n")
+	} else {
+		e.hblock(el.Children)
+	}
+	e.hraw("</" + el.Tag + ">")
+}
+
+// htargetAttrs writes the code that puts the attributes, classes, styles and bound values of el
+// into the target a.
+func (e *emitter) htargetAttrs(a string, el *Elem) {
+	for _, at := range el.Attrs {
+		switch {
+		case at.Name == "class" && at.Parts == nil:
+			e.w("%s.Class(%q)\n", a, at.Static)
+		case at.Name == "class":
+			e.w("%s.Class(%s)\n", a, e.partsString(at.Parts))
+		case at.Name == "style":
+			decls, _ := parseStaticStyle(at.Static)
+			for _, d := range decls {
+				e.w("%s.Style(%q, %q)\n", a, d[0], d[1])
+			}
+		case at.Parts == nil:
+			e.w("%s.Attr(%q, %q)\n", a, at.Name, at.Static)
+		case at.Bool:
+			e.w("if %s {\n%s.Attr(%q, \"\")\n}\n", e.boolean(at.Parts[0].Expr), a, at.Name)
+		case len(at.Parts) == 1 && at.Parts[0].Expr != nil && at.Parts[0].Expr.Type != nil && at.Parts[0].Expr.Type.Kind == KString:
+			v := e.id("v")
+			e.w("if %s := %s; %s != \"\" {\n%s.Attr(%q, %s)\n}\n", v, e.partsString(at.Parts), v, a, at.Name, v)
+		default:
+			e.w("%s.Attr(%q, %s)\n", a, at.Name, e.partsString(at.Parts))
+		}
+	}
+	for _, cl := range el.Classes {
+		e.w("if %s {\n%s.ClassOn(%q)\n}\n", e.expr(cl.Cond), a, cl.Name)
+	}
+	for _, st := range el.Styles {
+		v := e.id("v")
+		e.w("if %s := %s; %s != \"\" {\n%s.Style(%q, %s)\n}\n", v, e.str(st.Expr), v, a, st.Prop, v)
+	}
+	for _, b := range el.Binds {
+		if b.Prop == "checked" {
+			e.w("%s.Checked(%s)\n", a, e.boolean(b.Target))
+		} else if el.Tag != "textarea" || !el.Forward {
+			e.w("%s.Value(%s)\n", a, e.str(b.Target))
+		}
+	}
+}
+
+// hforward writes the slot entries that add a caller's attributes to the child's forward-attrs
+// element when a page is rendered.
+func (e *emitter) hforward(f *Elem) {
+	a := e.id("a")
+	e.w("rt.ForwardSlot: func(h *rt.HTML) {\n%s := h.Target()\n_ = %s\n", a, a)
+	e.htargetAttrs(a, f)
+	e.w("},\n")
 }

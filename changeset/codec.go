@@ -90,7 +90,14 @@ func (c Change) appendJSON(dst []byte, typed bool) []byte {
 	}
 	if c.Node != 0 && f&fNode != 0 {
 		dst = append(dst, `,"node":`...)
-		dst = strconv.AppendUint(dst, uint64(c.Node), 10)
+		switch c.Node {
+		case WindowNode:
+			dst = append(dst, "-1"...)
+		case DocumentNode:
+			dst = append(dst, "-2"...)
+		default:
+			dst = strconv.AppendUint(dst, uint64(c.Node), 10)
+		}
 	}
 	if c.Other != 0 && f&fOther != 0 {
 		dst = append(dst, `,"other":`...)
@@ -179,7 +186,7 @@ func appendJSONString(dst []byte, s string) []byte {
 
 type jsonChange struct {
 	Kind   *string `json:"kind"`
-	Node   uint32  `json:"node"`
+	Node   int64   `json:"node"`
 	Other  uint32  `json:"other"`
 	Before uint32  `json:"before"`
 	Name   *string `json:"name"`
@@ -234,7 +241,15 @@ func DecodeJSON(data []byte, lim Limits) (ChangeSet, error) {
 		if k.MinVersion() > cs.Version {
 			return ChangeSet{}, &DecodeError{-1, fmt.Sprintf("change %d: %s needs version %d", i, k, k.MinVersion())}
 		}
-		c := Change{Kind: k, Node: NodeID(jc.Node), Other: NodeID(jc.Other), Before: NodeID(jc.Before)}
+		c := Change{Kind: k, Other: NodeID(jc.Other), Before: NodeID(jc.Before)}
+		switch {
+		case jc.Node >= 0 && jc.Node < int64(DocumentNode):
+			c.Node = NodeID(jc.Node)
+		case (jc.Node == -1 || jc.Node == -2) && (k == AddListener || k == RemoveListener) && cs.Version >= VersionGlobal:
+			c.Node = WindowNode - NodeID(-jc.Node-1)
+		default:
+			return ChangeSet{}, &DecodeError{-1, fmt.Sprintf("change %d: node id %d out of range", i, jc.Node)}
+		}
 		if jc.Name != nil {
 			if len(*jc.Name) > lim.MaxString {
 				return ChangeSet{}, &DecodeError{-1, fmt.Sprintf("change %d: name longer than the limit", i)}
@@ -554,6 +569,9 @@ func DecodeBinary(data []byte, lim Limits) (ChangeSet, error) {
 			if c.Node, err = r.id(); err != nil {
 				return ChangeSet{}, err
 			}
+		}
+		if c.Node >= DocumentNode && ((k != AddListener && k != RemoveListener) || cs.Version < VersionGlobal) {
+			return ChangeSet{}, &DecodeError{kat, "the window and document ids are for listeners of version 5"}
 		}
 		if f&fOther != 0 {
 			if c.Other, err = r.id(); err != nil {

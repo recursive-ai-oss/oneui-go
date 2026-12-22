@@ -3,7 +3,10 @@ package rt
 import (
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"recursiveai.org/go/oneui"
@@ -22,8 +25,9 @@ type HTML struct {
 	buf []byte
 	err error
 
-	cls   []string
-	style int // 0 closed, 1 open and empty, 2 open with declarations
+	cls    []string
+	target *Target // the forward-attrs element being collected
+	style  int     // 0 closed, 1 open and empty, 2 open with declarations
 }
 
 var htmlPool = sync.Pool{New: func() any { return &HTML{buf: make([]byte, 0, 16<<10)} }}
@@ -244,3 +248,91 @@ func RenderChild(h *HTML, child any) {
 		h.err = err
 	}
 }
+
+// Target collects the attributes of a forward-attrs element, its own and the ones a caller
+// writes on the component tag, before they are written. It serialises as the reference document
+// does after a mount: class, the other attributes by name, style by property, then the values of
+// two-way bindings.
+type Target struct {
+	classes                []string
+	attrs, styles, props   map[string]string
+	forwardsValue, checked bool
+	value                  string
+}
+
+// Class adds the tokens of a class attribute value.
+func (t *Target) Class(list string) {
+	for _, c := range strings.Fields(list) {
+		t.ClassOn(c)
+	}
+}
+
+// ClassOn adds a class unless the element has it.
+func (t *Target) ClassOn(name string) {
+	if !slices.Contains(t.classes, name) {
+		t.classes = append(t.classes, name)
+	}
+}
+
+func put(m *map[string]string, k, v string) {
+	if *m == nil {
+		*m = map[string]string{}
+	}
+	(*m)[k] = v
+}
+
+// Attr sets an attribute; a later call replaces the value.
+func (t *Target) Attr(name, value string) { put(&t.attrs, name, value) }
+
+// Style sets an inline style property.
+func (t *Target) Style(prop, value string) { put(&t.styles, prop, value) }
+
+// Checked sets the value of a bind:checked.
+func (t *Target) Checked(v bool) { t.checked = v }
+
+// Value sets the value of a bind:value.
+func (t *Target) Value(v string) { t.forwardsValue, t.value = true, v }
+
+// Bound returns the value set by [Target.Value]: the content of a textarea.
+func (t *Target) Bound() (string, bool) { return t.value, t.forwardsValue }
+
+// Write writes the collected attributes of a tag element into h, inside its start tag.
+func (t *Target) Write(h *HTML, tag string) {
+	h.ClassOpen()
+	for _, c := range t.classes {
+		h.ClassOn(c)
+	}
+	h.ClassClose()
+	for _, k := range slices.Sorted(maps.Keys(t.attrs)) {
+		h.Raw(" " + k + `="`)
+		h.Attr(t.attrs[k])
+		h.Raw(`"`)
+	}
+	h.StyleOpen()
+	for _, k := range slices.Sorted(maps.Keys(t.styles)) {
+		h.StyleDecl(k, t.styles[k])
+	}
+	h.StyleClose()
+	if t.checked {
+		h.Raw(" checked")
+	}
+	if t.forwardsValue && tag != "textarea" && tag != "select" {
+		h.Raw(` value="`)
+		h.Attr(t.value)
+		h.Raw(`"`)
+	}
+}
+
+// Forward adds to t what the parent of c wrote on its tag.
+func (h *HTML) Forward(c interface{ HTMLSlots() any }, t *Target) {
+	if s, ok := c.HTMLSlots().(HTMLSlots); ok {
+		if fill := s[ForwardSlot]; fill != nil {
+			h.target = t
+			fill(h)
+			h.target = nil
+		}
+	}
+}
+
+// Target is the element a fill of [ForwardSlot] adds to.
+func (h *HTML) Target() *Target { return h.target }

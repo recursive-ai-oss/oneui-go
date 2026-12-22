@@ -21,6 +21,13 @@ const Append NodeID = 0
 // into it.
 const Root = changeset.Root
 
+// WindowNode and DocumentNode name the page's window and document in
+// [Context.AddListener]; see [changeset.WindowNode].
+const (
+	WindowNode   = changeset.WindowNode
+	DocumentNode = changeset.DocumentNode
+)
+
 // Event is a DOM event reported by the sink. It is [changeset.Event].
 type Event = changeset.Event
 
@@ -159,7 +166,7 @@ type Context struct {
 	noQueries bool
 	sheets    map[string]struct{}
 	proxies   ElementProxyHost
-	typed     bool  // a typed property value is pending, so the next set is version 4
+	need      int   // the highest version above [changeset.Version] that a pending change needs
 	proxyErr  error // the first proxy failure of the commit that is running
 }
 
@@ -234,8 +241,8 @@ func (c *Context) hasQueries() bool { return c.queries != nil && !c.noQueries }
 // ---- recording ---------------------------------------------------------------
 
 func (c *Context) record(ch changeset.Change) {
-	if ch.Kind == changeset.SetProperty && ch.ValueKind != changeset.ValueNone {
-		c.typed = true
+	if v := ch.MinVersion(); v > changeset.Version {
+		c.need = max(c.need, v)
 	}
 	if n := len(c.pending); n == cap(c.pending) {
 		// Double from a useful size: a long mount (a thousand rows) otherwise
@@ -677,11 +684,9 @@ func (c *Context) send() {
 	c.buf, c.pending = c.pending, c.buf[:0]
 	c.applying = true
 	// A set is stamped with the lowest version that can express it, so a sink
-	// that speaks version 3 keeps working until a typed property value is used.
-	version := changeset.Version
-	if c.typed {
-		version, c.typed = changeset.VersionTyped, false
-	}
+	// that speaks version 3 keeps working until something newer is used.
+	version := max(changeset.Version, c.need)
+	c.need = 0
 	err := c.sink.Apply(changeset.ChangeSet{Version: version, Sequence: c.seq, Changes: c.buf})
 	c.applying = false
 	c.report(err)

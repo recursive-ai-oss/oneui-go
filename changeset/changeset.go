@@ -23,9 +23,24 @@ const Version = 3
 // until an application uses a typed script property.
 const VersionTyped = 4
 
+// VersionGlobal is the protocol version that adds window and document
+// listeners: [AddListener] and [RemoveListener] may name [WindowNode] or
+// [DocumentNode]. A producer stamps a set with it only when the set has such a
+// change.
+const VersionGlobal = 5
+
 // MaxVersion is the highest protocol version this package encodes, decodes and
 // applies. A set of an older version is read as it always was.
-const MaxVersion = VersionTyped
+const MaxVersion = VersionGlobal
+
+// WindowNode and DocumentNode name the page's window and document in a
+// listener change and in the events dispatched back for it. They are no nodes:
+// no other change may use them, and a producer never allocates them. The JSON
+// encoding writes them as -1 and -2.
+const (
+	WindowNode   NodeID = math.MaxUint32
+	DocumentNode NodeID = math.MaxUint32 - 1
+)
 
 // Root is the id of the container the sink owns. Top-level components are
 // inserted into it.
@@ -283,6 +298,9 @@ type Change struct {
 // version of its [Kind]. A producer stamps a set with the highest MinVersion of
 // its changes ([ChangeSet.MinVersion]).
 func (c Change) MinVersion() int {
+	if (c.Kind == AddListener || c.Kind == RemoveListener) && c.Node >= DocumentNode {
+		return VersionGlobal
+	}
 	if c.Kind == SetProperty && c.ValueKind != ValueNone {
 		return VersionTyped
 	}
