@@ -3,6 +3,7 @@ package template
 import (
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // Sheet is a parsed component stylesheet.
@@ -47,11 +48,26 @@ type cssParser struct {
 	lines []int
 	errs  []*Error
 	depth int
+	last  *Pos
 	// frames is set inside @keyframes, whose blocks hold declarations only.
 	frames bool
 }
 
-func (p *cssParser) at(off int) Pos { return PosAt(p.src, p.lines, off) }
+// at converts a byte offset to a position. It counts the column on from the
+// last one asked for on the same line: counting from the start of the line each
+// time is quadratic for a stylesheet written on one line.
+func (p *cssParser) at(off int) Pos {
+	if last := p.last; last != nil && last.Offset > 0 && off >= last.Offset && off <= len(p.src) && strings.IndexByte(p.src[last.Offset:off], '\n') < 0 {
+		*last = Pos{Offset: off, Line: last.Line, Col: last.Col + utf8.RuneCountInString(p.src[last.Offset:off])}
+		return *last
+	}
+	pos := PosAt(p.src, p.lines, off)
+	if p.last == nil {
+		p.last = new(Pos)
+	}
+	*p.last = pos
+	return pos
+}
 func (p *cssParser) fail(off int, id, msg string) {
 	pos := p.at(off)
 	p.errs = append(p.errs, &Error{ID: id, Line: pos.Line, Col: pos.Col, Offset: pos.Offset, Msg: msg})
@@ -253,7 +269,10 @@ func (p *cssParser) parseRules(i int, out *[]*Rule, inBlock bool) int {
 				p.checkContainer(r)
 			}
 			// the body holds rules; parse it in place with a bound
-			sub := &cssParser{src: s[:closeAt], lines: p.lines, depth: p.depth, frames: r.At == "keyframes"}
+			if p.last == nil {
+				p.last = new(Pos)
+			}
+			sub := &cssParser{src: s[:closeAt], lines: p.lines, depth: p.depth, frames: r.At == "keyframes", last: p.last}
 			sub.parseRules(stop+1, &r.Rules, false)
 			p.errs = append(p.errs, sub.errs...)
 		case isAt: // font-face, property, counter-style: descriptors

@@ -103,3 +103,19 @@ func TestCheckValue(t *testing.T) {
 		t.Errorf("no suggestion in %q", msg)
 	}
 }
+
+func TestHostileSheetsStayLinear(t *testing.T) {
+	long := "." + strings.Repeat("a", 200<<10)
+	for _, src := range []string{
+		long + " { " + strings.Repeat("x: y; b { c: d } ", 5000) + "}",
+		".a { " + strings.Repeat("x: y; & & { c: d } ", 20000) + "}",
+		"a" + strings.Repeat(":not(", 100<<10) + strings.Repeat(")", 100<<10) + " { c: d }",
+		"@container " + strings.Repeat("(", 100<<10) + " { p { c: d } }",
+	} {
+		sheet, _ := ParseCSS(src)
+		Lint(src, sheet)
+		if out := ScopeSheet(src, sheet, "s"); len(out) > len(src)+4*maxNestedTotal {
+			t.Errorf("scoping wrote %d bytes of %d", len(out), len(src))
+		}
+	}
+}

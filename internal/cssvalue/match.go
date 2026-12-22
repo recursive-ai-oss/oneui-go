@@ -207,7 +207,7 @@ type matcher struct {
 	words []string // keywords tried there
 	// lo is the lower bound of the <type [lo,hi]> being expanded, which its
 	// definition's own types inherit.
-	lo string
+	lo, hi string
 }
 
 // ends returns the positions n can end at when it starts at one of from.

@@ -29,6 +29,15 @@ var accepted = map[string]string{
 // loses the colour forms of SVG 2.
 var typeOverrides = map[string]string{
 	"paint": "none | <color> | <url> [ none | <color> ]? | context-fill | context-stroke | <image> | <svg-paint>",
+	// Images that CSS Images 4 and CSS Color 5 define elsewhere.
+	"image": "<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient> | <paint()> | <light-dark()>",
+}
+
+// functionOverrides give the ranges the prose of the specifications states
+// and the table leaves out (Filter Effects 1, CSS Easing 2).
+var functionOverrides = map[string]string{
+	"blur":  "blur( <length [0,∞]>? )",
+	"steps": "steps( <integer [1,∞]>, <step-position>? )",
 }
 
 // Result is why a value was rejected.

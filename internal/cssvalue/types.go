@@ -1,6 +1,10 @@
 package cssvalue
 
-import "strings"
+import (
+	"math"
+	"strconv"
+	"strings"
+)
 
 func words(s string) map[string]bool {
 	m := map[string]bool{}
@@ -37,11 +41,6 @@ var substitutions = words("var env attr if toggle inherit first-valid random ran
 
 var colorFunctions = words("rgb rgba hsl hsla hwb lab lch oklab oklch color color-mix color-contrast contrast-color " +
 	"light-dark device-cmyk ictcp jzazbz jzczhz alpha dynamic-range-limit-mix")
-
-var imageFunctions = words("linear-gradient radial-gradient conic-gradient repeating-linear-gradient repeating-radial-gradient " +
-	"repeating-conic-gradient image image-set cross-fade element paint light-dark -webkit-gradient -webkit-linear-gradient " +
-	"-webkit-radial-gradient -webkit-repeating-linear-gradient -webkit-repeating-radial-gradient -webkit-image-set " +
-	"-webkit-cross-fade -moz-linear-gradient -moz-radial-gradient")
 
 // colorNames are the named and system colors (CSS Color 4 sections 6 and 10).
 var colorNames = words("transparent currentcolor aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond " +
@@ -84,11 +83,15 @@ func (m *matcher) typ(n *node, from []int) []int {
 	}
 	inRange := func(t *token) bool {
 		// Only a literal is checked against the range.
-		lo := n.lo
-		if lo == "" {
-			lo = m.lo
+		lo, hi := n.lo, n.hi
+		if lo == "" && hi == "" {
+			lo, hi = m.lo, m.hi
 		}
-		return !(lo == "0" && t.num < 0 || lo == "1" && t.num < 1)
+		if v, ok := bound(lo); ok && t.num < v {
+			return false
+		}
+		v, ok := bound(hi)
+		return !ok || t.num <= v
 	}
 	dim := func(t *token, units map[string]bool) bool { return t.kind == tDimension && units[t.unit] && inRange(t) }
 	switch n.word {
@@ -126,10 +129,6 @@ func (m *matcher) typ(n *node, from []int) []int {
 		return leaf(func(t *token) bool {
 			return hexColor(t) || t.kind == tIdent && colorNames[strings.ToLower(t.text)] || t.kind == tFunction && colorFunctions[t.text]
 		})
-	case "image", "gradient":
-		return leaf(func(t *token) bool {
-			return t.kind == tURL || t.kind == tFunction && (t.text == "url" || imageFunctions[t.text])
-		})
 	case "declaration-value", "any-value":
 		for _, p := range from {
 			for q := p + 1; q <= len(m.toks); q++ {
@@ -144,18 +143,22 @@ func (m *matcher) typ(n *node, from []int) []int {
 	}
 	if ok {
 		if g := definition("<"+n.word, d); g != nil {
-			saved := m.lo
-			if n.lo != "" {
-				m.lo = n.lo
+			lo, hi := m.lo, m.hi
+			if n.lo != "" || n.hi != "" {
+				m.lo, m.hi = n.lo, n.hi
 			}
 			out = m.ends(g, from)
-			m.lo = saved
+			m.lo, m.hi = lo, hi
 			return out
 		}
 	}
 	if name, ok := strings.CutSuffix(n.word, "()"); ok {
 		name = strings.ToLower(name)
-		if d, known := functionSyntax[name]; known && !mathFunctions[name] {
+		d, known := functionSyntax[name]
+		if o, more := functionOverrides[name]; more {
+			d, known = o, true
+		}
+		if known && !mathFunctions[name] {
 			if g := definition("("+name, d); g != nil {
 				return m.ends(g, from)
 			}
@@ -183,4 +186,11 @@ func hexColor(t *token) bool {
 		return false
 	}
 	return strings.Trim(h, "0123456789abcdefABCDEF") == ""
+}
+
+// bound reads an end of a numeric range, ignoring its unit; ∞ is no bound.
+func bound(s string) (float64, bool) {
+	s = strings.TrimRight(s, "abcdefghijklmnopqrstuvwxyz%")
+	v, err := strconv.ParseFloat(s, 64)
+	return v, err == nil && !math.IsInf(v, 0)
 }

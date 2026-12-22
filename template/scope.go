@@ -30,7 +30,8 @@ func ScopeSheet(src string, sheet *Sheet, attr string) string {
 				if len(r.Rules) > 0 {
 					if end := (&cssParser{src: src}).matchBlock(r.Open.Offset); end >= 0 {
 						var b strings.Builder
-						flatten(&b, r, r.Prelude, attr)
+						budget := 2 * maxNestedTotal
+						flatten(&b, r, r.Prelude, attr, &budget)
 						edits = append(edits, edit{r.Start.Offset, end + 1, b.String()})
 					}
 				} else if r.HasBlock && r.Prelude != "" {

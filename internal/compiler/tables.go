@@ -16,7 +16,7 @@ func words(s string) map[string]bool {
 
 // globalAttrs are the HTML global attributes (HTML Standard, "global attributes"), plus the
 // template compiler's own `ref`. data-* and aria-* are always allowed (see attrAllowed).
-var globalAttrs = words(`accesskey autocapitalize autocorrect autofocus class contenteditable dir draggable enterkeyhint hidden id inert
+var globalAttrs = words(`accesskey autocapitalize autocorrect headingoffset headingreset autofocus class contenteditable dir draggable enterkeyhint hidden id inert
 	inputmode is itemid itemprop itemref itemscope itemtype lang nonce popover role slot spellcheck style tabindex title translate
 	writingsuggestions ref`)
 
@@ -41,8 +41,8 @@ var htmlElements = func() map[string]map[string]bool {
 	set("iframe", "allow allowfullscreen height loading name referrerpolicy sandbox src srcdoc width")
 	set("a", "download href hreflang ping referrerpolicy rel target type")
 	set("area", "alt coords download href hreflang ping referrerpolicy rel shape target")
-	set("audio", "autoplay controls controlslist disableremoteplayback crossorigin loop muted preload src")
-	set("video", "autoplay controls controlslist crossorigin disablepictureinpicture disableremoteplayback height loop muted playsinline poster preload src width")
+	set("audio", "loading autoplay controls controlslist disableremoteplayback crossorigin loop muted preload src")
+	set("video", "loading autoplay controls controlslist crossorigin disablepictureinpicture disableremoteplayback height loop muted playsinline poster preload src width")
 	set("blockquote", "cite")
 	set("q", "cite")
 	set("button", "command commandfor disabled form formaction formenctype formmethod formnovalidate formtarget name popovertarget popovertargetaction type value")
@@ -56,10 +56,10 @@ var htmlElements = func() map[string]map[string]bool {
 	set("dialog", "closedby open")
 	set("fieldset", "disabled form name")
 	set("form", "accept-charset action autocomplete enctype method name novalidate rel target")
-	set("img", "alt crossorigin decoding fetchpriority height ismap loading referrerpolicy sizes src srcset usemap width")
+	set("img", "controls alt crossorigin decoding fetchpriority height ismap loading referrerpolicy sizes src srcset usemap width")
 	set("input", `accept alpha alt autocomplete capture checked colorspace command commandfor dirname disabled form formaction formenctype formmethod formnovalidate
 		formtarget height list max maxlength min minlength multiple name pattern placeholder popovertarget popovertargetaction
-		readonly required size src step type value webkitdirectory width`)
+		readonly required size src step switch type value webkitdirectory width`)
 	set("label", "for form")
 	set("li", "value")
 	set("map", "name")

@@ -15,7 +15,7 @@ import (
 var booleanAttrs = words(`alpha allowfullscreen async autofocus autoplay checked controls default defer disabled disablepictureinpicture
 	disableremoteplayback formnovalidate hidden inert
 	ismap itemscope loop multiple muted nomodule novalidate open playsinline readonly required reversed selected
-	webkitdirectory`)
+	headingreset switch webkitdirectory`)
 
 func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
 
@@ -151,6 +151,12 @@ func (k *checker) element(el *template.Element) Item {
 	if !ok {
 		k.diagPos("OUI0010", el.Pos, "unknown element <%s>; use an HTML element, or a component name that starts with a capital letter", tag)
 		return nil
+	}
+	// HTML attribute names are ASCII case-insensitive.
+	for i := range el.Attrs {
+		if a := &el.Attrs[i]; !strings.Contains(a.Name, ":") {
+			a.Name = strings.ToLower(a.Name)
+		}
 	}
 	e := &Elem{Tag: tag, Pos: el.Pos, Scoped: k.scoped}
 	k.attributes(el, e, attrs, false)

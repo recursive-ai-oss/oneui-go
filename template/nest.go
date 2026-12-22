@@ -99,6 +99,11 @@ func (p *cssParser) checkExpansion(rules []*Rule) {
 	walk = func(r *Rule, parent string) bool {
 		for _, n := range r.Rules {
 			sel := parent
+			// Reading the parent once for every child has to be counted too.
+			if total += len(parent); total > maxNestedTotal {
+				p.fail(n.PreludeO, "OUI0100", "nested selectors expand too far")
+				return false
+			}
 			if n.At == "" {
 				if parent != "" {
 					for _, pp := range splitSelectorList(parent) {
@@ -124,9 +129,10 @@ func (p *cssParser) checkExpansion(rules []*Rule) {
 				} else {
 					sel = n.Prelude
 				}
-			} else if parent != "" {
-				// A nested at-rule repeats the selector it is in.
-				if total += len(parent); total > maxNestedTotal {
+			}
+			// Declarations between nested rules are each written under the selector.
+			if len(n.Rules) > 0 && n.At != "keyframes" {
+				if total += len(sel) * min(len(n.Decls), len(n.Rules)+1); total > maxNestedTotal || len(sel) > maxNestedList {
 					p.fail(n.PreludeO, "OUI0100", "nested selectors expand too far")
 					return false
 				}
@@ -146,10 +152,12 @@ func (p *cssParser) checkExpansion(rules []*Rule) {
 // flatten writes a style rule with nested rules as the sequence of plain rules
 // it stands for, scoped with attr. Declarations after a nested rule follow it,
 // as CSS Nesting orders them.
-func flatten(b *strings.Builder, r *Rule, sel, attr string) {
+func flatten(b *strings.Builder, r *Rule, sel, attr string, budget *int) {
 	decls := r.Decls
 	rules := r.Rules
-	for len(decls) > 0 || len(rules) > 0 {
+	// The budget stops a sheet that ParseCSS rejected from growing without limit.
+	for (len(decls) > 0 || len(rules) > 0) && *budget > 0 {
+		*budget -= len(sel) + 1
 		n := 0
 		for n < len(decls) && (len(rules) == 0 || decls[n].Pos.Offset < rules[0].Start.Offset) {
 			n++
@@ -173,12 +181,12 @@ func flatten(b *strings.Builder, r *Rule, sel, attr string) {
 		rules = rules[1:]
 		if child.At == "" {
 			if resolved, ok := resolveNested(sel, child.Prelude); ok {
-				flatten(b, child, resolved, attr)
+				flatten(b, child, resolved, attr, budget)
 			}
 			continue
 		}
 		var inner strings.Builder
-		flatten(&inner, child, sel, attr)
+		flatten(&inner, child, sel, attr, budget)
 		if inner.Len() > 0 {
 			newline(b)
 			b.WriteString("@" + child.At)
@@ -210,7 +218,7 @@ func Lint(src string, sheet *Sheet) []*Error {
 		for _, r := range rs {
 			switch {
 			case r.At == "":
-				if r.PreludeO+len(r.Prelude) > len(src) {
+				if total += len(parent); total > maxNestedTotal || r.PreludeO+len(r.Prelude) > len(src) {
 					continue
 				}
 				if off, msg := selectorProblem(r.Prelude); msg != "" {

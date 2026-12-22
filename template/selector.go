@@ -41,6 +41,10 @@ type pseudo struct {
 	inArg    bool // inside the argument of another pseudo-class
 }
 
+// maxArgumentDepth bounds how deep arguments are told apart; finding the end of
+// each would otherwise be quadratic in the nesting.
+const maxArgumentDepth = 32
+
 // forPseudos calls f for every pseudo-class and pseudo-element of sel in source
 // order, including those inside the arguments of others.
 func forPseudos(sel string, f func(pseudo)) {
@@ -75,7 +79,9 @@ func forPseudos(sel string, f func(pseudo)) {
 			}
 			p.name = strings.ToLower(sel[j:k])
 			p.end = k
-			if k < len(sel) && sel[k] == '(' {
+			if k < len(sel) && sel[k] == '(' && len(open) >= maxArgumentDepth {
+				p.hasArg, p.argOff = true, k+1
+			} else if k < len(sel) && sel[k] == '(' {
 				e := closeParen(sel, k)
 				p.hasArg, p.argOff = true, k+1
 				p.arg = sel[k+1 : e]
@@ -201,7 +207,8 @@ func selectorProblem(sel string) (off int, msg string) {
 			return off, msg
 		}
 		if element != nil && strings.TrimSpace(part.text[end:]) != "" {
-			return part.off + end, "nothing but pseudo-classes may follow ::" + element.name
+			rest := part.text[end:]
+			return part.off + end + len(rest) - len(strings.TrimLeft(rest, " \t\r\n\f")), "nothing but pseudo-classes may follow ::" + element.name
 		}
 	}
 	return 0, ""

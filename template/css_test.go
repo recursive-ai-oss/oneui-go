@@ -89,7 +89,9 @@ func TestScopeSheet(t *testing.T) {
 }
 
 func FuzzParseCSS(f *testing.F) {
-	for _, s := range []string{".a { color: red }", "@media x { .a { b: c } }", ":global(a) b::before { c: d }", "{", "}", ".a {", "@", "/*", "\"", ".a { b: url(", "@keyframes k { from { a: b } }"} {
+	for _, s := range []string{".a { color: red }", "@media x { .a { b: c } }", ":global(a) b::before { c: d }", "{", "}", ".a {", "@", "/*", "\"", ".a { b: url(", "@keyframes k { from { a: b } }",
+		".a { .b & { c: d } @media x { e: f } }", "p::before { &:hover { c: d } }", "@container card (1px < width) and style(--a: 1) { p { c: d } }",
+		"@property --x { syntax: \"<length>\"; inherits: true }"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
@@ -101,6 +103,12 @@ func FuzzParseCSS(f *testing.F) {
 			}
 		}
 		_ = ScopeSheet(s, sh, "a")
+		Lint(s, sh)
+		for _, r := range sh.Rules {
+			for _, d := range r.Decls {
+				CheckValue(d.Name, d.Value)
+			}
+		}
 		_, _ = ParseInline(s)
 	})
 }
