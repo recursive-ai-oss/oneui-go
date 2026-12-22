@@ -13,7 +13,7 @@
 - CSS Nesting in component stylesheets, flattened and scoped by the generator; `@container` queries (`OUI0105`), `@property` and `@counter-style` rules (`OUI0106`).
 - The pseudo-classes and pseudo-elements of the renderer, the scroll controls of CSS Overflow 5 among them, and `OUI0104` for a property that does not apply to the pseudo-element a rule styles. `template.Lint`.
 - The properties the renderer computes: logical properties, `container`, `content-visibility`, `user-select`, scroll snapping and the rest of [docs/css-properties.md](docs/css-properties.md).
-- `<iframe>` in templates, its fixed values checked (`OUI0090`); `command`, `commandfor`, `closedby`, `popovertarget` on inputs, `autocorrect` and the other attributes of the HTML Standard that were missing.
+- `<iframe>` in templates, its fixed values checked (`OUI0090`); `command`, `commandfor`, `closedby`, `popovertarget` on inputs, `autocorrect` and the other attributes of the HTML Standard that were missing. HTML attribute names are read without regard to case.
 - A `<canvas>` `width` or `height` that is not a whole number is reported (`OUI0086`).
 - `oneui generate -strict` (`gen.Input.Strict`) makes errors of the warnings listed under Changed.
 - `ui.CursorShape` has every keyword of CSS UI 4 (`CursorAuto`, `CursorNone` ... `CursorZoomOut`), and `ParseCursorShape` also reads CSS keywords.
