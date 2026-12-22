@@ -49,11 +49,6 @@ func (s *StyleSheet) Include(other *StyleSheet) {
 	}
 }
 
-type rule struct {
-	spec, order int
-	style       *Style
-}
-
 // Tree is a retained element tree with a viewport, style sheets, layout,
 // focus and pointer state, and tweens. Create one with [NewTree]; it is
 // not safe for concurrent use.

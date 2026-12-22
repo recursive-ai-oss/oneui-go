@@ -255,7 +255,7 @@ func RenderChild(h *HTML, child any) {
 // two-way bindings.
 type Target struct {
 	classes                []string
-	attrs, styles, props   map[string]string
+	attrs, styles          map[string]string
 	forwardsValue, checked bool
 	value                  string
 }
