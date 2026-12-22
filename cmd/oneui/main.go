@@ -58,6 +58,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -163,7 +164,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "oneui:", err)
 		return 1
 	}
+	for _, name := range unpaired(in.Files, res.Files) {
+		fmt.Fprintf(stderr, "note: %s has no component of its name, so it is not a template\n", filepath.Join(*dir, name))
+	}
 	return 0
+}
+
+// unpaired returns the .html files of the package that are named like a
+// component, with a capital letter, and generated nothing: perhaps a misspelt
+// name. It is only worth a note, since plain HTML files may sit in a package.
+func unpaired(files map[string]string, out map[string][]byte) []string {
+	var names []string
+	for f := range files {
+		base, ok := strings.CutSuffix(f, ".html")
+		if ok && !strings.Contains(f, "/") && base != "" && base[0] >= 'A' && base[0] <= 'Z' && out[base+"_oneui.go"] == nil {
+			names = append(names, f)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // maxTypeLibs bounds how many imported packages one run loads.

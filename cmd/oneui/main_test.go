@@ -60,3 +60,11 @@ func TestRunUsageAndSuccess(t *testing.T) {
 		}
 	}
 }
+
+func TestUnpaired(t *testing.T) {
+	got := unpaired(map[string]string{"Comp.html": "", "Countr.html": "", "index.html": "", "use0/Lib.html": "", "a.go": ""},
+		map[string][]byte{"Comp_oneui.go": []byte("x")})
+	if len(got) != 1 || got[0] != "Countr.html" {
+		t.Fatalf("got %q", got)
+	}
+}

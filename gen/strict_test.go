@@ -50,3 +50,18 @@ func TestWarnsWhatUsedToBuild(t *testing.T) {
 		}
 	}
 }
+
+// TestUnpairedHTMLIsNotATemplate checks that an .html file with no component
+// beside it is left alone, in strict mode too.
+func TestUnpairedHTMLIsNotATemplate(t *testing.T) {
+	files := map[string]string{"comp.go": baseGo, "Comp.html": `<p></p>`, "Other.html": `<slot name="a" />`, "Page.html": `<!DOCTYPE html><p @x>{y`}
+	for _, strict := range []bool{false, true} {
+		res, err := gen.Generate(gen.Input{Files: files, ImportPath: "example.test/p", Strict: strict})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Diagnostics)+len(res.Warnings) != 0 || res.Files["Comp_oneui.go"] == nil || res.Files["Page_oneui.go"] != nil {
+			t.Errorf("strict %v: errors %v, warnings %v", strict, res.Diagnostics, res.Warnings)
+		}
+	}
+}

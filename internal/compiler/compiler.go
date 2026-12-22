@@ -265,7 +265,7 @@ func analyze(in Input) (*generator, []*Component, error) {
 	return g, main, nil
 }
 
-// loadTemplates matches templates to component structs, reports OUI0001 to OUI0003, parses the
+// loadTemplates matches templates to component structs, reports OUI0002 and OUI0003, parses the
 // templates and records slot names. report is true for the package being generated.
 func (g *generator) loadTemplates(p *Package, report bool) []*Component {
 	var names []string
@@ -314,10 +314,7 @@ func (g *generator) loadTemplates(p *Package, report bool) []*Component {
 			shapeDiag("OUI0003", fmt.Sprintf("%s is declared inside a function; declare it at the top level", name), true)
 			continue
 		case !declared:
-			before := len(g.diags)
-			shapeDiag("OUI0001", fmt.Sprintf("%s.html has no component: declare `type %s struct { oneui.Base }`", name, name), false)
-			// A data file may be plain HTML; a misspelt component name is still worth saying.
-			g.markNew(before)
+			// Not a template: a plain HTML file may sit in the package.
 			continue
 		case sh.generic || !sh.isStruct || !sh.embedsComp:
 			shapeDiag("OUI0003", fmt.Sprintf("%s must be a non-generic struct type that embeds oneui.Base", name), true)

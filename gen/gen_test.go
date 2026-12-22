@@ -113,7 +113,6 @@ func TestDiagnostics(t *testing.T) {
 		{name: "css bad syntax", id: "OUI0100", html: `<p>x</p>`, css: `p { color: red;`, line: 1, col: 3},
 		{name: "css unknown property", id: "OUI0101", html: `<p>x</p>`, css: `p { colour: red; }`, line: 1, col: 5},
 		{name: "css bad value", id: "OUI0102", html: `<p>x</p>`, css: `p { flex-direction: sideways; }`, line: 1, col: 21},
-		{name: "no component", id: "OUI0001", html: `<p>x</p>`, goSrc: `package p`, line: 1, col: 1},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -123,9 +122,6 @@ func TestDiagnostics(t *testing.T) {
 			}
 			files := map[string]string{}
 			name := "Comp"
-			if c.id == "OUI0001" {
-				name = "Orphan"
-			}
 			files[name+".html"] = c.html
 			files["Other.html"] = `<slot name="a" />`
 			if c.css != "" {

@@ -112,8 +112,8 @@ type Input struct {
 	RuntimeImport string
 	// Strict makes errors of the warnings for constructs that earlier versions
 	// accepted: CSS values and pseudo-element rules that would not apply, sizes
-	// a canvas ignores, stray template directives and .html files without a
-	// component. The default is false: they are reported in Result.Warnings.
+	// a canvas ignores and stray template directives. The default is false: they
+	// are reported in Result.Warnings.
 	Strict bool
 }
 
