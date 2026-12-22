@@ -285,6 +285,7 @@ var cssProperties = map[string]struct{}{
 	"text-wrap":                  {},
 	"text-wrap-mode":             {},
 	"top":                        {},
+	"touch-action":               {},
 	"transform":                  {},
 	"transform-box":              {},
 	"transform-origin":           {},

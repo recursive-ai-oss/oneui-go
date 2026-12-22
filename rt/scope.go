@@ -20,6 +20,7 @@ package rt
 import (
 	"fmt"
 	"reflect"
+	"slices"
 
 	"recursiveai.org/go/oneui"
 )
@@ -119,6 +120,10 @@ type Scope struct {
 	slots    Slots
 	loose    []oneui.NodeID // anchors of blocks that are not at the top of the scope
 	dead     bool
+	// running counts the run calls walking subs. While it is not zero a disposed sub scope leaves a
+	// nil behind (holes) so that the walk needs no copy of the slice; the last walk compacts it.
+	running int32
+	holes   bool
 
 	// Room for what a typical nested scope (one row of a list) holds, so that
 	// building it does not grow these slices one append at a time.
@@ -183,11 +188,18 @@ func (s *Scope) run(dirty uint64) {
 	if len(s.subs) == 0 {
 		return
 	}
-	subs := append([]*Scope(nil), s.subs...)
-	for _, sub := range subs {
-		if !sub.dead && sub.stamp != s.root.epoch {
+	// Scopes added while this walk runs have just been built from the current state, so the
+	// bound is taken now; a binding may also dispose s, which empties the slice.
+	s.running++
+	for i, n := 0, len(s.subs); i < n && i < len(s.subs); i++ {
+		if sub := s.subs[i]; sub != nil && !sub.dead && sub.stamp != s.root.epoch {
 			sub.run(dirty)
 		}
+	}
+	s.running--
+	if s.running == 0 && s.holes {
+		s.holes = false
+		s.subs = slices.DeleteFunc(s.subs, func(x *Scope) bool { return x == nil })
 	}
 }
 
@@ -271,9 +283,15 @@ func (s *Scope) DisposeKeeping(keep func(oneui.NodeID) bool) {
 		return
 	}
 	s.dead = true
+	// s is dead, so the sub scopes do not take themselves out of the slice one by one.
 	for len(s.subs) > 0 {
-		s.subs[len(s.subs)-1].DisposeKeeping(keep)
+		sub := s.subs[len(s.subs)-1]
+		s.subs = s.subs[:len(s.subs)-1]
+		if sub != nil {
+			sub.DisposeKeeping(keep)
+		}
 	}
+	s.subs = nil
 	for i := len(s.comps) - 1; i >= 0; i-- {
 		if err := s.Owner.Unmount(s.comps[i]); err != nil {
 			s.Ctx.Report(err)
@@ -297,11 +315,12 @@ func (s *Scope) DisposeKeeping(keep func(oneui.NodeID) bool) {
 		}
 	}
 	s.loose = nil
-	if p := s.parent; p != nil {
-		for i, x := range p.subs {
-			if x == s {
-				p.subs = append(p.subs[:i], p.subs[i+1:]...)
-				break
+	if p := s.parent; p != nil && !p.dead {
+		if i := slices.Index(p.subs, s); i >= 0 {
+			if p.running > 0 {
+				p.subs[i], p.holes = nil, true
+			} else {
+				p.subs = slices.Delete(p.subs, i, i+1)
 			}
 		}
 	}
@@ -311,7 +330,9 @@ func (s *Scope) DisposeKeeping(keep func(oneui.NodeID) bool) {
 func (s *Scope) Components() []oneui.Component {
 	out := append([]oneui.Component(nil), s.comps...)
 	for _, sub := range s.subs {
-		out = append(out, sub.Components()...)
+		if sub != nil {
+			out = append(out, sub.Components()...)
+		}
 	}
 	return out
 }
@@ -531,7 +552,7 @@ func (e *eachBlock[K, T]) sync(items []T, key func(T, int) K) {
 	e.keys = keys
 	e.items = items
 	if err := e.rows.Sync(keys); err != nil {
-		e.s.Ctx.Report(fmt.Errorf("oneui: %w", err))
+		e.s.Ctx.Report(err)
 		return
 	}
 	dirty := e.s.curDirty()

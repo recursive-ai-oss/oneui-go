@@ -127,25 +127,71 @@ func ParseBoxSizing(s string) (BoxSizing, error) {
 	return parseEnum[BoxSizing]("BoxSizing", boxSizingNames, s)
 }
 
-// CursorShape is the mouse cursor an element asks for.
+// CursorShape is the mouse cursor an element asks for: the keywords of CSS
+// Basic User Interface Module Level 4 section 5.1, where [CursorHand] is the
+// pointer keyword. The property is inherited and starts as [CursorAuto].
 type CursorShape uint8
 
-// CursorShape values.
+// CursorShape values. Each is the CSS keyword of the same name, except
+// CursorHand (pointer).
 const (
 	CursorDefault CursorShape = iota
 	CursorHand
 	CursorText
 	CursorGrab
 	CursorNotAllowed
+	CursorAuto
+	CursorNone
+	CursorContextMenu
+	CursorHelp
+	CursorProgress
+	CursorWait
+	CursorCell
+	CursorCrosshair
+	CursorVerticalText
+	CursorAlias
+	CursorCopy
+	CursorMove
+	CursorNoDrop
+	CursorGrabbing
+	CursorAllScroll
+	CursorColResize
+	CursorRowResize
+	CursorNResize
+	CursorEResize
+	CursorSResize
+	CursorWResize
+	CursorNeResize
+	CursorNwResize
+	CursorSeResize
+	CursorSwResize
+	CursorEwResize
+	CursorNsResize
+	CursorNeswResize
+	CursorNwseResize
+	CursorZoomIn
+	CursorZoomOut
 )
 
-var cursorNames = []string{"Default", "Hand", "Text", "Grab", "NotAllowed"}
+var cursorNames = []string{"Default", "Hand", "Text", "Grab", "NotAllowed", "Auto", "None", "ContextMenu", "Help", "Progress", "Wait", "Cell", "Crosshair", "VerticalText", "Alias", "Copy", "Move", "NoDrop", "Grabbing", "AllScroll", "ColResize", "RowResize", "NResize", "EResize", "SResize", "WResize", "NeResize", "NwResize", "SeResize", "SwResize", "EwResize", "NsResize", "NeswResize", "NwseResize", "ZoomIn", "ZoomOut"}
 
 func (v CursorShape) String() string { return enumString(cursorNames, int(v), "CursorShape") }
 
-// ParseCursorShape parses a name such as "Hand", ignoring case.
+// ParseCursorShape parses a name such as "Hand" or a CSS keyword such as
+// "not-allowed" or "pointer", ignoring case.
 func ParseCursorShape(s string) (CursorShape, error) {
-	return parseEnum[CursorShape]("CursorShape", cursorNames, s)
+	if i, ok := enumParse(cursorNames, s); ok {
+		return CursorShape(i), nil
+	}
+	if strings.EqualFold(s, "pointer") {
+		return CursorHand, nil
+	}
+	for i, n := range cursorNames {
+		if strings.EqualFold(cssName(n), s) {
+			return CursorShape(i), nil
+		}
+	}
+	return 0, parseEnumErr("CursorShape", s, cursorNames)
 }
 
 // DisplayMode is display.

@@ -242,7 +242,7 @@ var props = [numProps]propDef{
 	pRotate:         {name: "rotate", kind: vkNumber, init: num(0)},
 	pScale:          {name: "scale", kind: vkNumber, init: num(1)},
 	pTransition:     {name: "transition", kind: vkText, init: txt("")},
-	pCursor:         {name: "cursor", kind: vkNumber, enum: cursorNames, inherited: true, init: enumInit(0)},
+	pCursor:         {name: "cursor", kind: vkNumber, enum: cursorNames, inherited: true, init: enumInit(int(CursorAuto))},
 	pPointerEvents:  {name: "pointer-events", kind: vkNumber, enum: pointerEventsNames, inherited: true, init: enumInit(0)},
 	pVisibility:     {name: "visibility", kind: vkNumber, enum: visibilityNames, inherited: true, init: enumInit(0)},
 	pImageRendering: {name: "image-rendering", kind: vkNumber, enum: imageRenderingNames, inherited: true, init: enumInit(0)},

@@ -567,6 +567,13 @@ func (p *Package) qualify(t *Type, d *Package) *Type {
 		q := *t
 		q.Elem = p.qualify(t.Elem, d)
 		return &q
+	case KFunc:
+		q := *t
+		q.Params = make([]*Type, len(t.Params))
+		for i, pt := range t.Params {
+			q.Params[i] = p.qualify(pt, d)
+		}
+		return &q
 	case KRecord:
 		if t.Pkg != nil {
 			return t

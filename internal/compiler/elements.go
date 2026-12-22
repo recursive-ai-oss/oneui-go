@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"fmt"
 	"go/ast"
 	"strconv"
 	"strings"
@@ -722,6 +723,10 @@ func (k *checker) each(el *template.Element, eachA *template.Attr) Item {
 	saved := k.sc
 	k.sc = &scope{parent: saved, vars: vars, kind: UseRow}
 	key := k.typed(keyE)
+	if key.Node != nil && !bad(key.Type) && constantKey(key) {
+		k.g.add(Diagnostic{ID: "OUI0051", Warn: true, File: k.file, Line: keyA.Pos.Line, Col: keyA.Pos.Col,
+			Msg: fmt.Sprintf("key={%s} is the same for every row, so a list of two or more items fails with a duplicate key: build it from %s", key.Src, item)})
+	}
 	body := k.block(el.Children)
 	k.sc = saved
 	return &Each{List: list, Item: item, Index: idx, Key: key, Elem: elem, Body: body}
@@ -845,7 +850,11 @@ func (k *checker) childParam(child *Component, f *Field, a *template.Attr) *Chil
 	}
 	if te := singleExpr(a); te != nil {
 		if f.Type.Kind == KFunc {
-			return k.callbackParam(p, te)
+			ft := f.Type
+			if child != nil && child.Pkg != nil && k.comp.Pkg != nil && child.Pkg != k.comp.Pkg {
+				ft = k.comp.Pkg.qualify(ft, child.Pkg)
+			}
+			return k.callbackParam(p, ft, te)
 		}
 		x := k.typed(te)
 		if x.Node == nil {
@@ -941,21 +950,23 @@ func isDecimal(s string) bool {
 }
 
 // callbackParam checks `{func() { Method(args) }}`.
-func (k *checker) callbackParam(p *ChildParam, te *template.Expr) *ChildParam {
+func (k *checker) callbackParam(p *ChildParam, ft *Type, te *template.Expr) *ChildParam {
 	n, c := k.parseExpr(te)
 	if n == nil {
 		return nil
 	}
 	fl, ok := n.(*ast.FuncLit)
-	want := p.Field.Type.Params
+	want := ft.Params
 	if ok && fl.Type.Results == nil && len(fl.Type.Params.List) > 0 {
 		// func(a, b string): one name per argument, each type written as the parameter's own type
 		var names []string
 		var tails []string
+		var written []*Type
 		for _, f := range fl.Type.Params.List {
 			for _, id := range f.Names {
 				names = append(names, id.Name)
 				tails = append(tails, typeTail(f.Type))
+				written = append(written, k.comp.Pkg.typeOf(f.Type))
 			}
 			if len(f.Names) == 0 {
 				ok = false
@@ -964,7 +975,7 @@ func (k *checker) callbackParam(p *ChildParam, te *template.Expr) *ChildParam {
 		if ok && len(names) == len(want) {
 			vars := map[string]*Type{}
 			for i, nm := range names {
-				if nm == "_" || vars[nm] != nil || tails[i] != want[i].String() {
+				if nm == "_" || vars[nm] != nil || tails[i] != want[i].String() && !sameType(written[i], want[i]) {
 					ok = false
 					break
 				}
@@ -983,7 +994,7 @@ func (k *checker) callbackParam(p *ChildParam, te *template.Expr) *ChildParam {
 		ok = false
 	}
 	if !ok || fl.Type.Results != nil || (len(p.CallbackArgs) == 0 && len(fl.Type.Params.List) != 0) {
-		k.diag("OUI0032", k.offOf(c, n.Pos()), "%s is a callback: write {%s { Method(args) }}", p.Field.Name, p.Field.Type)
+		k.diag("OUI0032", k.offOf(c, n.Pos()), "%s is a callback: write {%s { Method(args) }}", p.Field.Name, ft)
 		return nil
 	}
 	c.event = false
@@ -991,4 +1002,38 @@ func (k *checker) callbackParam(p *ChildParam, te *template.Expr) *ChildParam {
 	p.Callback = k.stmts(c, te.Src, fl.Body.List)
 	p.Callback.Pos = te.Start
 	return p
+}
+
+// sameType reports whether two modelled types are one Go type.
+func sameType(a, b *Type) bool {
+	if a == nil || b == nil || a.Kind != b.Kind || a.Kind == KInvalid || a.Ptr != b.Ptr || a.Pkg != b.Pkg {
+		return false
+	}
+	switch a.Kind {
+	case KSlice:
+		return sameType(a.Elem, b.Elem)
+	case KRecord:
+		return a.Name == b.Name
+	}
+	return a.GoSource == b.GoSource
+}
+
+// constantKey reports whether a key expression cannot differ between two rows: it reads neither
+// row variable and calls nothing.
+func constantKey(x *Expr) bool {
+	if len(x.Rows) > 0 {
+		return false
+	}
+	for _, u := range x.Uses {
+		if u == UseMethod || u == UseComputed {
+			return false
+		}
+	}
+	calls := false
+	ast.Inspect(x.Node, func(n ast.Node) bool {
+		_, call := n.(*ast.CallExpr)
+		calls = calls || call
+		return !calls
+	})
+	return !calls
 }

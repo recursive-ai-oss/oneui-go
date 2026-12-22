@@ -21,6 +21,8 @@ type Diagnostic struct {
 	Line int
 	Col  int
 	Msg  string
+	// Warn marks a warning whose ID is otherwise an error.
+	Warn bool
 }
 
 // Error formats the diagnostic as file:line:col: ID: message.
@@ -76,7 +78,7 @@ func isWarning(id string) bool { return id == "OUI0084" }
 // splitWarnings separates warnings from errors, keeping the order.
 func splitWarnings(ds []Diagnostic) (errs, warns []Diagnostic) {
 	for _, d := range ds {
-		if isWarning(d.ID) {
+		if d.Warn || isWarning(d.ID) {
 			warns = append(warns, d)
 		} else {
 			errs = append(errs, d)
@@ -307,6 +309,9 @@ func (g *generator) loadTemplates(p *Package, report bool) []*Component {
 			continue
 		}
 		c.HasTemplate = true
+		if report {
+			g.checkDirectives(display, src)
+		}
 		if perr != nil {
 			if report {
 				for _, e := range template.Errors(perr) {
@@ -328,6 +333,26 @@ func (g *generator) loadTemplates(p *Package, report bool) []*Component {
 		}
 	}
 	return out
+}
+
+// checkDirectives reports OUI0085 for each line at the top of a template that is an "@word"
+// directive of another template language, which would otherwise be shown as page text. Blank
+// lines and the other directive lines around it are still the top of the template.
+func (g *generator) checkDirectives(file, src string) {
+	rest := strings.TrimPrefix(src, "\uFEFF")
+	for line := 1; rest != ""; line++ {
+		var text string
+		text, rest, _ = strings.Cut(rest, "\n")
+		t := strings.TrimLeft(text, " \t\r\f")
+		if strings.TrimSpace(t) == "" {
+			continue
+		}
+		if len(t) < 2 || t[0] != '@' || !(t[1] >= 'a' && t[1] <= 'z' || t[1] >= 'A' && t[1] <= 'Z') {
+			return
+		}
+		g.add(Diagnostic{ID: "OUI0085", File: file, Line: line, Col: len(text) - len(t) + 1,
+			Msg: "templates take no @ directives, the line would be shown as text: delete it; components come from the imports of the component package"})
+	}
 }
 
 func dirKey(d string) string {

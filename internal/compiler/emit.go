@@ -416,16 +416,34 @@ func (e *emitter) str(x *Expr) string {
 		return "rt.Format(" + s + ")"
 	}
 	switch {
-	case t.Kind == KString:
+	case t.Kind == KString && t.Pkg == nil:
 		return s
 	case t.Kind == KInt && (t.GoSource == "" || t.GoSource == "int"):
 		e.imp("strconv")
 		return "strconv.Itoa(" + s + ")"
-	case t.Kind == KBool:
+	case t.Kind == KBool && t.Pkg == nil:
 		e.imp("strconv")
 		return "strconv.FormatBool(" + s + ")"
 	}
 	return "rt.Format(" + s + ")"
+}
+
+// boolean is a condition as a plain bool, for the bindings that take one.
+func (e *emitter) boolean(x *Expr) string {
+	if x.Type != nil && x.Type.Kind == KBool && x.Type.Pkg != nil {
+		return "bool(" + e.expr(x) + ")"
+	}
+	return e.expr(x)
+}
+
+// paramText is the text with bindings passed to a string parameter, converted when the parameter
+// has a named string type.
+func (e *emitter) paramText(p *ChildParam) string {
+	text := e.partsString(p.Parts)
+	if t := p.Field.Type; t.Pkg != nil {
+		return e.goType(t) + "(" + text + ")"
+	}
+	return text
 }
 
 func (e *emitter) partsString(parts []IPart) string {
@@ -462,7 +480,7 @@ func (e *emitter) elem(el *Elem, sv string) string {
 	e.typedProps(el, n, sv)
 	for _, cl := range el.Classes {
 		m, always := e.maskOf(cl.Cond)
-		e.w("rt.Class(%s, %s, %q, %s, %v, func() bool { return %s })\n", sv, n, cl.Name, m, always, e.expr(cl.Cond))
+		e.w("rt.Class(%s, %s, %q, %s, %v, func() bool { return %s })\n", sv, n, cl.Name, m, always, e.boolean(cl.Cond))
 	}
 	for _, st := range el.Styles {
 		m, always := e.maskOf(st.Expr)
@@ -497,7 +515,7 @@ func (e *emitter) attr(n, sv string, a *IAttr) {
 	m, always := e.maskOfParts(a.Parts)
 	switch {
 	case a.Bool:
-		e.w("rt.BoolAttr(%s, %s, %q, %s, %v, func() bool { return %s })\n", sv, n, a.Name, m, always, e.expr(a.Parts[0].Expr))
+		e.w("rt.BoolAttr(%s, %s, %q, %s, %v, func() bool { return %s })\n", sv, n, a.Name, m, always, e.boolean(a.Parts[0].Expr))
 	case len(a.Parts) == 1 && a.Parts[0].Expr != nil && a.Parts[0].Expr.Type != nil && a.Parts[0].Expr.Type.Kind == KString:
 		// one string alone: an empty string leaves the attribute out
 		e.w("rt.AttrOpt(%s, %s, %q, %s, %v, func() string { return %s })\n", sv, n, a.Name, m, always, e.partsString(a.Parts))
@@ -566,9 +584,17 @@ func (e *emitter) listener(n, sv string, l *Listener) {
 func (e *emitter) twoWay(n, sv string, b *TwoWay) {
 	m, always := e.maskOf(b.Target)
 	get := e.expr(b.Target)
+	named := b.Target.Type.Pkg != nil
+	// to converts a value to the target's type when that is a named one.
+	to := func(v string) string {
+		if named {
+			return e.goType(b.Target.Type) + "(" + v + ")"
+		}
+		return v
+	}
 	target := e.assignable(b.Target)
 	if b.Prop == "checked" {
-		e.w("rt.BindChecked(%s, %s, %s, %v, func() bool { return %s }, func(v bool) { %s })\n", sv, n, m, always, get, e.assignTo(b, "v"))
+		e.w("rt.BindChecked(%s, %s, %s, %v, func() bool { return %s }, func(v bool) { %s })\n", sv, n, m, always, e.boolean(b.Target), e.assignTo(b, to("v")))
 		return
 	}
 	conv := "v"
@@ -577,18 +603,28 @@ func (e *emitter) twoWay(n, sv string, b *TwoWay) {
 	switch t.Kind {
 	case KInt:
 		e.imp("strconv")
+		if t.GoSource != "" && t.GoSource != "int" {
+			get = "int(" + get + ")"
+		}
 		getS = "strconv.Itoa(" + get + ")"
-		e.w("rt.BindValue(%s, %s, %q, %s, %v, func() string { return %s }, func(v string) {\n\tif x, err := strconv.Atoi(v); err == nil {\n\t\t%s\n\t}\n})\n", sv, n, b.Event, m, always, getS, e.assignTo(b, "x"))
+		parse := "x, err := strconv.Atoi(v); err == nil"
+		if t.GoSource != "" && t.GoSource != "int" {
+			parse = "x, ok := rt.ParseInt[" + e.goType(t) + "](v); ok"
+		}
+		e.w("rt.BindValue(%s, %s, %q, %s, %v, func() string { return %s }, func(v string) {\n\tif %s {\n\t\t%s\n\t}\n})\n", sv, n, b.Event, m, always, getS, parse, e.assignTo(b, "x"))
 		return
 	case KInt64, KFloat32, KFloat64:
 		e.imp("strconv")
 		getS = "rt.Format(" + get + ")"
 		parse := map[Kind]string{KInt64: "strconv.ParseInt(v, 10, 64)", KFloat32: "strconv.ParseFloat(v, 32)", KFloat64: "strconv.ParseFloat(v, 64)"}[t.Kind]
 		cast := map[Kind]string{KInt64: "x", KFloat32: "float32(x)", KFloat64: "x"}[t.Kind]
-		e.w("rt.BindValue(%s, %s, %q, %s, %v, func() string { return %s }, func(v string) {\n\tif x, err := %s; err == nil {\n\t\t%s\n\t}\n})\n", sv, n, b.Event, m, always, getS, parse, e.assignTo(b, cast))
+		e.w("rt.BindValue(%s, %s, %q, %s, %v, func() string { return %s }, func(v string) {\n\tif x, err := %s; err == nil {\n\t\t%s\n\t}\n})\n", sv, n, b.Event, m, always, getS, parse, e.assignTo(b, to(cast)))
 		return
 	}
 	_ = target
+	if t.Kind == KString && named {
+		getS, conv = "string("+get+")", to("v")
+	}
 	e.w("rt.BindValue(%s, %s, %q, %s, %v, func() string { return %s }, func(v string) { %s })\n", sv, n, b.Event, m, always, getS, e.assignTo(b, conv))
 }
 
@@ -786,8 +822,9 @@ func (e *emitter) child(ch *Child, sv, parent, before string, top bool) {
 			e.w("%s.Watch(%s, %v, func() { %s.Set%s(%s) })\n", sv, m, always, v, name, e.expr(p.Expr))
 		case p.Parts != nil:
 			m, always := e.maskOfParts(p.Parts)
-			e.w("%s.Set%s(%s)\n", v, name, e.partsString(p.Parts))
-			e.w("%s.Watch(%s, %v, func() { %s.Set%s(%s) })\n", sv, m, always, v, name, e.partsString(p.Parts))
+			text := e.paramText(p)
+			e.w("%s.Set%s(%s)\n", v, name, text)
+			e.w("%s.Watch(%s, %v, func() { %s.Set%s(%s) })\n", sv, m, always, v, name, text)
 		default:
 			e.w("%s.Set%s(%s)\n", v, name, p.Literal)
 		}

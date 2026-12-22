@@ -1,0 +1,12 @@
+<p>{Picked} {Pinned} {Scrolls}</p>
+<ul style="overflow: auto" on:scroll="Scrolled">
+  <template each="{Messages}" item="m" key="{m.ID}">
+    <li ref="{m.Box}" data-id="{m.ID}">
+      {m.Text}
+      <Chip Label="{m.ID}" Look="tone-{Kind}" Fixed="loud" Item="{m}"
+        OnPick="{func(id string, tone Tone) { Choose(id, tone) }}"
+        OnPin="{func(on bool) { SetPinned(on) }}"
+        OnOpen="{func(msg *Message) { Jump(msg.ID) }}" />
+    </li>
+  </template>
+</ul>

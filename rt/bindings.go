@@ -249,3 +249,11 @@ func toUint64(v any) uint64 {
 	}
 	return v.(uint64)
 }
+
+// ParseInt parses the text of a two-way binding whose target is an integer
+// type other than int; ok is false for text that is not a number the type holds.
+func ParseInt[T ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64](v string) (T, bool) {
+	x, err := strconv.Atoi(v)
+	y := T(x)
+	return y, err == nil && int(y) == x && (y < 0) == (x < 0)
+}

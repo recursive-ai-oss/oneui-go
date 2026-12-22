@@ -420,7 +420,10 @@ func (r *ElementRef) IsInert() (bool, error) {
 
 // ---- keyed rows ------------------------------------------------------------------
 
-// ErrDuplicateKey is returned by [Rows.Sync] when a key appears twice.
+// ErrDuplicateKey is returned by [Rows.Sync] when a key appears twice. An
+// each block reports it, with the key and the two positions, to the context
+// ([Context.Err] and [WithErrorHandler]) and keeps the rows it showed before,
+// none at mount, until the list has distinct keys again.
 var ErrDuplicateKey = errors.New("oneui: duplicate key in a keyed list")
 
 // Rows, RowOps, NewRows and StableRows are for generated code: the generated
@@ -483,8 +486,8 @@ func (r *Rows[K, R]) Sync(keys []K) error {
 	}
 	newPos := make(map[K]int, len(keys))
 	for i, k := range keys {
-		if _, dup := newPos[k]; dup {
-			return ErrDuplicateKey
+		if j, dup := newPos[k]; dup {
+			return fmt.Errorf("%w: rows %d and %d both have the key %v", ErrDuplicateKey, j, i, k)
 		}
 		newPos[k] = i
 	}

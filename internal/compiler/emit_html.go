@@ -85,9 +85,9 @@ func (e *emitter) hvalue(x *Expr, attr bool) {
 	switch {
 	case t != nil && t.Kind == KInt && (t.GoSource == "" || t.GoSource == "int"):
 		e.hcode("h.Int(%s)\n", s)
-	case t != nil && t.Kind == KBool:
+	case t != nil && t.Kind == KBool && t.Pkg == nil:
 		e.hcode("h.Bool(%s)\n", s)
-	case t != nil && t.Kind == KString:
+	case t != nil && t.Kind == KString && t.Pkg == nil:
 		e.hcode("%s(%s)\n", esc, s)
 	default:
 		e.hcode("%s(rt.Format(%s))\n", esc, s)
@@ -177,7 +177,7 @@ func (e *emitter) hchild(ch *Child) {
 		case p.Expr != nil:
 			e.w("%s.Set%s(%s)\n", v, name, e.expr(p.Expr))
 		case p.Parts != nil:
-			e.w("%s.Set%s(%s)\n", v, name, e.partsString(p.Parts))
+			e.w("%s.Set%s(%s)\n", v, name, e.paramText(p))
 		default:
 			e.w("%s.Set%s(%s)\n", v, name, p.Literal)
 		}
@@ -278,7 +278,7 @@ func (e *emitter) hdynAttr(a *IAttr) hattr {
 		case len(a.Parts) == 1 && a.Parts[0].Expr != nil && a.Parts[0].Expr.Type != nil && a.Parts[0].Expr.Type.Kind == KString:
 			// one string alone: an empty string leaves the attribute out
 			v := e.id("v")
-			e.hcode("if %s := %s; %s != \"\" {\n", v, e.expr(a.Parts[0].Expr), v)
+			e.hcode("if %s := %s; %s != \"\" {\n", v, e.str(a.Parts[0].Expr), v)
 			e.hraw(" " + name + `="`)
 			e.hcode("h.Attr(%s)\n", v)
 			e.hraw(`"`)

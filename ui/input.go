@@ -91,7 +91,9 @@ func (t *Tree) Hovered() *Element { return t.hovered }
 // PointerCaptor returns the element capturing the pointer, or nil.
 func (t *Tree) PointerCaptor() *Element { return t.captor }
 
-// Cursor returns the cursor shape the hovered element asks for.
+// Cursor returns the cursor shape to show over the hovered element, never
+// [CursorAuto]: auto resolves to [CursorText] when the element or an ancestor
+// takes typed text ([Element.AcceptsText]) and to [CursorDefault] elsewhere.
 func (t *Tree) Cursor() CursorShape { return t.cursor }
 
 // Focus gives e keyboard focus, or clears focus for nil. It reports false
@@ -359,7 +361,7 @@ func (t *Tree) Dispatch(ev *Event) bool {
 		h := t.HitTest(ev.X, ev.Y)
 		t.setHover(h)
 		if h != nil {
-			t.cursor = CursorShape(h.computed.enum(pCursor))
+			t.cursor = resolveCursor(h)
 		} else {
 			t.cursor = CursorDefault
 		}
@@ -476,4 +478,17 @@ func (t *Tree) defaultKey(ev *Event) bool {
 		}
 	}
 	return false
+}
+
+// resolveCursor applies the auto keyword of CSS UI 4 section 5.1.
+func resolveCursor(e *Element) CursorShape {
+	if c := CursorShape(e.computed.enum(pCursor)); c != CursorAuto {
+		return c
+	}
+	for ; e != nil; e = e.parent {
+		if e.acceptsTxt {
+			return CursorText
+		}
+	}
+	return CursorDefault
 }
