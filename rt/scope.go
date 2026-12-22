@@ -99,6 +99,15 @@ type Slots map[string]SlotFill
 // it before the child is mounted.
 func SetSlots(child interface{ SetRuntime(any) }, slots Slots) { child.SetRuntime(slots) }
 
+// aggregate is what the bindings under the rows of one each block read: the
+// union of their masks, so that a change none of them reads does not walk the
+// rows. It only grows.
+type aggregate struct {
+	mask   uint64
+	always bool
+	up     *aggregate // of an enclosing each block
+}
+
 // Scope is a region of the UI with its own bindings. Create the root scope of
 // a component with [NewScope] in its Build.
 type Scope struct {
@@ -122,6 +131,9 @@ type Scope struct {
 	dead     bool
 	// classes adds a caller's classes to the element it was forwarded to.
 	classes func(*ClassSet)
+	// agg collects what the bindings of this scope read, for the rows of an
+	// enclosing each block; gate is set on the scope that holds those rows.
+	agg, gate *aggregate
 	// running counts the run calls walking subs. While it is not zero a disposed sub scope leaves a
 	// nil behind (holes) so that the walk needs no copy of the slice; the last walk compacts it.
 	running int32
@@ -166,7 +178,7 @@ func (s *Scope) Sub() *Scope {
 
 // initSub makes ns a nested scope of s. ns may be part of a larger allocation.
 func (s *Scope) initSub(ns *Scope) {
-	*ns = Scope{Ctx: s.Ctx, Owner: s.Owner, root: s.root, parent: s, slots: s.slots, stamp: s.root.epoch}
+	*ns = Scope{Ctx: s.Ctx, Owner: s.Owner, root: s.root, parent: s, slots: s.slots, stamp: s.root.epoch, agg: s.agg}
 	ns.binds = ns.bindBuf[:0]
 	ns.ents = ns.entBuf[:0]
 	s.subs = append(s.subs, ns)
@@ -182,6 +194,9 @@ func (s *Scope) Run(dirty uint64) {
 
 func (s *Scope) run(dirty uint64) {
 	s.stamp = s.root.epoch
+	if s.gate != nil && !s.gate.reads(dirty) {
+		return
+	}
 	for i := 0; i < len(s.binds); i++ {
 		if b := &s.binds[i]; b.always || b.mask&dirty != 0 {
 			b.r.run()
@@ -205,10 +220,19 @@ func (s *Scope) run(dirty uint64) {
 	}
 }
 
+func (a *aggregate) reads(dirty uint64) bool { return a.always || a.mask&dirty != 0 }
+
+func (s *Scope) note(mask uint64, always bool) {
+	for a := s.agg; a != nil; a = a.up {
+		a.mask |= mask
+		a.always = a.always || always
+	}
+}
+
 // Bind registers fn to run whenever a state bit in mask is dirty, or on every
 // update when always is true, and runs it once now.
 func (s *Scope) Bind(mask uint64, always bool, fn func()) {
-	s.binds = append(s.binds, bind{mask, always, funcRun(fn)})
+	s.addRunner(mask, always, funcRun(fn))
 	fn()
 }
 
@@ -218,10 +242,11 @@ func (s *Scope) Watch(mask uint64, always bool, fn func()) {
 }
 
 func (s *Scope) add(mask uint64, always bool, fn func()) {
-	s.binds = append(s.binds, bind{mask, always, funcRun(fn)})
+	s.addRunner(mask, always, funcRun(fn))
 }
 
 func (s *Scope) addRunner(mask uint64, always bool, r runner) {
+	s.note(mask, always)
 	s.binds = append(s.binds, bind{mask, always, r})
 }
 
@@ -511,7 +536,8 @@ type eachBlock[K comparable, T any] struct {
 	// skipped. It is called on cur, a copy of the new item kept here so that no call boxes a value.
 	same   oneui.RowItem[T]
 	cur    T
-	keys   []K // reused between updates
+	keys   []K    // reused between updates
+	holder *Scope // the parent of the row scopes
 	s      *Scope
 	parent oneui.NodeID
 	end    oneui.NodeID
@@ -551,13 +577,16 @@ func Each[K comparable, T any](s *Scope, parent, before oneui.NodeID, top bool, 
 		e.same = same
 	}
 	ctx := s.Ctx
+	e.holder = s.Sub()
+	e.holder.gate = &aggregate{up: s.agg}
+	e.holder.agg = e.holder.gate
 	e.rows = oneui.NewRows(oneui.RowOps[K, *Row[T]]{
 		Create: func(index int, k K, before oneui.NodeID) *Row[T] {
 			// The row and its scope are one allocation.
 			cell := &rowCell[T]{}
 			row := &cell.row
 			row.Item, row.Index = e.items[index], index
-			s.initSub(&cell.scope)
+			e.holder.initSub(&cell.scope)
 			row.Scope = &cell.scope
 			build(row.Scope, row, parent, before)
 			if len(row.Scope.Nodes()) == 0 {
@@ -603,7 +632,11 @@ func (e *eachBlock[K, T]) sync(items []T, key func(T, int) K) {
 		// A row whose item and index are unchanged has nothing to re-read from
 		// them, so only its bindings on component state can have work; the
 		// mask test inside run leaves the others alone.
-		if row.Index == i && e.unchanged(row.Item, items[i]) {
+		if row.Index == i && e.unchanged(&row.Item, &items[i]) {
+			if !e.holder.gate.reads(dirty) {
+				row.Scope.stamp = row.Scope.root.epoch
+				continue
+			}
 			row.Scope.run(dirty)
 			continue
 		}
@@ -614,13 +647,13 @@ func (e *eachBlock[K, T]) sync(items []T, key func(T, int) K) {
 
 // unchanged reports whether a row showing old can keep its row bindings
 // when the list now holds cur at the same index.
-func (e *eachBlock[K, T]) unchanged(old, cur T) bool {
+func (e *eachBlock[K, T]) unchanged(old, cur *T) bool {
 	switch {
 	case e.plain:
-		return any(old) == any(cur)
+		return any(*old) == any(*cur)
 	case e.same != nil:
-		e.cur = cur
-		return e.same.Same(old)
+		e.cur = *cur
+		return e.same.Same(*old)
 	}
 	return false
 }

@@ -113,3 +113,39 @@ func TestEachSkipsRowsOfItemsThatSayTheyAreSame(t *testing.T) {
 		t.Fatalf("after a state change %q, %d reads", got, reads)
 	}
 }
+
+// The cost of a change to a long list should follow the change, not the list.
+func BenchmarkEachLongList(b *testing.B) {
+	const n = 100_000
+	mount := func(b *testing.B) (*listOf[item], *oneui.Context) {
+		c, ctx, _ := mountLines(b, n, func(i int) item { return item{i, "t"} },
+			func(i item) int { return i.ID }, func(i item) string { return i.Name })
+		return c, ctx
+	}
+	commit := func(b *testing.B, ctx *oneui.Context) {
+		if err := ctx.Commit(); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.Run("append", func(b *testing.B) {
+		c, ctx := mount(b)
+		next := n
+		b.ReportAllocs()
+		for b.Loop() {
+			// The last row is replaced, so the list keeps its length and no
+			// other row moves.
+			c.Items = append(c.Items[:n-1], item{next, "new"})
+			next++
+			c.Invalidate(0)
+			commit(b, ctx)
+		}
+	})
+	b.Run("unrelated-state", func(b *testing.B) {
+		c, ctx := mount(b)
+		b.ReportAllocs()
+		for b.Loop() {
+			c.Invalidate(5)
+			commit(b, ctx)
+		}
+	})
+}

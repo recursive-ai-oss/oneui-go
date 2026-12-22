@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"recursiveai.org/go/oneui/changeset"
@@ -447,12 +448,17 @@ type RowOps[K comparable, R any] struct {
 // Rows reconciles a keyed list of rows with new keys using the fewest
 // changes: rows whose key is gone are removed, new rows are created from the
 // last to the first, and of the rows that stay only those outside the longest
-// run already in order are moved.
+// run already in order are moved. Rows are matched from both ends first, so
+// what an update costs beyond comparing the keys follows what changed, not the
+// length of the list.
 type Rows[K comparable, R any] struct {
 	ops  RowOps[K, R]
 	end  NodeID
 	keys []K
 	rows []R
+	// held is the set of keys, for telling a new row's key from that of a row
+	// outside the changed stretch.
+	held map[K]struct{}
 }
 
 // NewRows returns an empty list whose rows come before the node end (0 for
@@ -470,62 +476,85 @@ func (r *Rows[K, R]) Row(i int) R { return r.rows[i] }
 // Sync makes the rows match keys. A duplicate key returns [ErrDuplicateKey]
 // and changes nothing.
 func (r *Rows[K, R]) Sync(keys []K) error {
-	if len(keys) == len(r.keys) {
-		same := true
-		for i, k := range keys {
-			if k != r.keys[i] {
-				same = false
-				break
+	// head and tail are the rows at the start and at the end that keep their
+	// keys; only the stretch between is reconciled.
+	head, most := 0, min(len(keys), len(r.keys))
+	for head < most && keys[head] == r.keys[head] {
+		head++
+	}
+	if head == len(keys) && head == len(r.keys) {
+		return nil
+	}
+	tail := 0
+	for tail < most-head && keys[len(keys)-1-tail] == r.keys[len(r.keys)-1-tail] {
+		tail++
+	}
+	fresh, stale := keys[head:len(keys)-tail], r.keys[head:len(r.keys)-tail]
+
+	was := make(map[K]int, len(stale))
+	for i, k := range stale {
+		was[k] = i
+	}
+	is := make(map[K]int, len(fresh))
+	for i, k := range fresh {
+		if j, dup := is[k]; dup {
+			return duplicateKey(j+head, i+head, k)
+		}
+		is[k] = i
+		if _, moved := was[k]; !moved {
+			if _, held := r.held[k]; held {
+				// The key belongs to a row at one of the ends.
+				for j, x := range keys {
+					if x == k && j != i+head {
+						return duplicateKey(min(i+head, j), max(i+head, j), k)
+					}
+				}
 			}
 		}
-		if same {
-			// The keys already held are distinct, so there is nothing to
-			// reconcile.
-			return nil
-		}
 	}
-	newPos := make(map[K]int, len(keys))
-	for i, k := range keys {
-		if j, dup := newPos[k]; dup {
-			return fmt.Errorf("%w: rows %d and %d both have the key %v", ErrDuplicateKey, j, i, k)
-		}
-		newPos[k] = i
-	}
-	oldIdx := make(map[K]int, len(r.keys))
-	for i, k := range r.keys {
-		oldIdx[k] = i
-	}
-	for i, k := range r.keys {
-		if _, ok := newPos[k]; !ok {
-			r.ops.Remove(r.rows[i])
+	for i, k := range stale {
+		if _, ok := is[k]; !ok {
+			r.ops.Remove(r.rows[head+i])
+			delete(r.held, k)
 		}
 	}
 	// Old positions of the new keys, in new order (-1 for new rows).
-	old := make([]int, len(keys))
-	for i, k := range keys {
-		if j, ok := oldIdx[k]; ok {
+	old := make([]int, len(fresh))
+	for i, k := range fresh {
+		if j, ok := was[k]; ok {
 			old[i] = j
 		} else {
 			old[i] = -1
 		}
 	}
 	stable := StableRows(old)
-	rows := make([]R, len(keys))
+	rows := make([]R, len(fresh))
 	anchor := r.end
-	for i := len(keys) - 1; i >= 0; i-- {
+	if tail > 0 {
+		anchor = r.ops.First(r.rows[len(r.rows)-tail])
+	}
+	if r.held == nil {
+		r.held = make(map[K]struct{}, len(keys))
+	}
+	for i := len(fresh) - 1; i >= 0; i-- {
 		if old[i] < 0 {
-			rows[i] = r.ops.Create(i, keys[i], anchor)
+			rows[i] = r.ops.Create(head+i, fresh[i], anchor)
+			r.held[fresh[i]] = struct{}{}
 		} else {
-			rows[i] = r.rows[old[i]]
+			rows[i] = r.rows[head+old[i]]
 			if !stable[i] {
 				r.ops.Move(rows[i], anchor)
 			}
 		}
 		anchor = r.ops.First(rows[i])
 	}
-	r.keys = append(r.keys[:0], keys...)
-	r.rows = rows
+	r.rows = slices.Replace(r.rows, head, len(r.rows)-tail, rows...)
+	r.keys = slices.Replace(r.keys, head, len(r.keys)-tail, fresh...)
 	return nil
+}
+
+func duplicateKey[K comparable](i, j int, k K) error {
+	return fmt.Errorf("%w: rows %d and %d both have the key %v", ErrDuplicateKey, i, j, k)
 }
 
 // Clear removes every row.
@@ -533,7 +562,7 @@ func (r *Rows[K, R]) Clear() {
 	for _, row := range r.rows {
 		r.ops.Remove(row)
 	}
-	r.keys, r.rows = nil, nil
+	r.keys, r.rows, r.held = nil, nil, nil
 }
 
 // StableRows marks which entries of positions form the longest strictly
