@@ -129,6 +129,5 @@ func main() {
 
 ## Correctness
 
-- **Conformance:** oneui passes a language-neutral conformance suite shared with the C# implementation, with no deviations: template compilation and diagnostics (533 cases), change-set streams (226), document and accessibility queries (199), hot reload (43) and the retained UI tree (644).
-- **Fuzzing:** 13 fuzz targets cover the template parser and compiler, CSS parsing (style sheets, lengths, colours, easing), the change-set decoders and applying change sets, event decoding, HTML rendering and the grapheme breaker.
+- **Fuzzing:** 17 fuzz targets cover the template parser and compiler, CSS parsing (style sheets, property values, lengths, colours, easing), the change-set decoders and applying change sets, event and media-state decoding, selectors, HTML rendering and the grapheme breaker.
 - **Pure Go:** no cgo, no `unsafe`, no `os/exec` or `net/http` in the library, and `go.mod` requires nothing.
