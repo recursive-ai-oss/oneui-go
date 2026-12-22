@@ -12,8 +12,10 @@ import (
 //
 // A selector or part of one written as :global(x) is left as x and is not
 // scoped. A pseudo-element stays last: ".a::before" becomes
-// ".a[attr]::before". Rules inside @media, @supports and @layer are scoped;
-// @keyframes and @font-face are left alone.
+// ".a[attr]::before". Rules inside @media, @supports, @container and @layer
+// are scoped; @keyframes, @font-face, @property and @counter-style are left
+// alone. A rule with nested rules is written as the plain rules it stands for,
+// each scoped on its resolved selector.
 func ScopeSheet(src string, sheet *Sheet, attr string) string {
 	type edit struct {
 		from, to int
@@ -25,10 +27,17 @@ func ScopeSheet(src string, sheet *Sheet, attr string) string {
 		for _, r := range rs {
 			switch {
 			case r.At == "":
-				if r.HasBlock && r.Prelude != "" {
+				if len(r.Rules) > 0 {
+					if end := (&cssParser{src: src}).matchBlock(r.Open.Offset); end >= 0 {
+						var b strings.Builder
+						budget := 2 * maxNestedTotal
+						flatten(&b, r, r.Prelude, attr, &budget)
+						edits = append(edits, edit{r.Start.Offset, end + 1, b.String()})
+					}
+				} else if r.HasBlock && r.Prelude != "" {
 					edits = append(edits, edit{r.PreludeO, r.PreludeO + len(r.Prelude), scopeList(r.Prelude, attr)})
 				}
-			case r.At == "media" || r.At == "supports" || r.At == "layer":
+			case groupingAt[r.At]:
 				walk(r.Rules)
 			}
 		}

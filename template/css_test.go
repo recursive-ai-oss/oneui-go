@@ -15,8 +15,12 @@ func TestParseCSSErrors(t *testing.T) {
 		{".a { color: red;", "OUI0100", 1, 4},
 		{"@import url(x.css);\n.a { color: red; }", "OUI0103", 1, 1},
 		{".a:bogus { color: red; }", "OUI0103", 1, 3},
-		{".a { color: red; .b { color: blue; } }", "OUI0103", 1, 18},
-		{"@container (min-width: 1px) { .a { color: red; } }", "OUI0103", 1, 1},
+		{".a { color: red; @page { x: y } }", "OUI0103", 1, 18},
+		{".a::before { .b { color: blue; } }", "OUI0103", 1, 14},
+		{"@scope (.a) { p { color: red; } }", "OUI0103", 1, 1},
+		{".a::scroll-button(sideways) { color: red }", "OUI0103", 1, 3},
+		{"@container (min-widht: 1px) { .a { color: red; } }", "OUI0105", 1, 1},
+		{"@property x { syntax: \"*\"; inherits: false; }", "OUI0106", 1, 1},
 		{"@page { margin: 1cm; }", "OUI0103", 1, 1},
 		{".a::nope { color: red }", "OUI0103", 1, 3},
 	} {
@@ -85,7 +89,9 @@ func TestScopeSheet(t *testing.T) {
 }
 
 func FuzzParseCSS(f *testing.F) {
-	for _, s := range []string{".a { color: red }", "@media x { .a { b: c } }", ":global(a) b::before { c: d }", "{", "}", ".a {", "@", "/*", "\"", ".a { b: url(", "@keyframes k { from { a: b } }"} {
+	for _, s := range []string{".a { color: red }", "@media x { .a { b: c } }", ":global(a) b::before { c: d }", "{", "}", ".a {", "@", "/*", "\"", ".a { b: url(", "@keyframes k { from { a: b } }",
+		".a { .b & { c: d } @media x { e: f } }", "p::before { &:hover { c: d } }", "@container card (1px < width) and style(--a: 1) { p { c: d } }",
+		"@property --x { syntax: \"<length>\"; inherits: true }"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
@@ -97,6 +103,12 @@ func FuzzParseCSS(f *testing.F) {
 			}
 		}
 		_ = ScopeSheet(s, sh, "a")
+		Lint(s, sh)
+		for _, r := range sh.Rules {
+			for _, d := range r.Decls {
+				CheckValue(d.Name, d.Value)
+			}
+		}
 		_, _ = ParseInline(s)
 	})
 }

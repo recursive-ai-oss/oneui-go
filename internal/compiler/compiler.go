@@ -23,6 +23,9 @@ type Diagnostic struct {
 	Msg  string
 	// Warn marks a warning whose ID is otherwise an error.
 	Warn bool
+	// Strict marks a warning that strict mode makes an error: a check added after
+	// templates it rejects had already built.
+	Strict bool
 }
 
 // Error formats the diagnostic as file:line:col: ID: message.
@@ -59,6 +62,8 @@ type Input struct {
 	// RuntimeImport is the import path of the runtime the generated code calls.
 	// The default is "recursiveai.org/go/oneui".
 	RuntimeImport string
+	// Strict makes errors of the warnings added for templates that already built.
+	Strict bool
 }
 
 // Result is the outcome of Generate.
@@ -76,9 +81,12 @@ type Result struct {
 func isWarning(id string) bool { return id == "OUI0084" }
 
 // splitWarnings separates warnings from errors, keeping the order.
-func splitWarnings(ds []Diagnostic) (errs, warns []Diagnostic) {
+func splitWarnings(ds []Diagnostic, strict bool) (errs, warns []Diagnostic) {
 	for _, d := range ds {
-		if d.Warn || isWarning(d.ID) {
+		if strict && d.Strict {
+			d.Warn, d.Strict = false, false
+			errs = append(errs, d)
+		} else if d.Warn || isWarning(d.ID) {
 			warns = append(warns, d)
 		} else {
 			errs = append(errs, d)
@@ -106,6 +114,14 @@ type parsedTemplate struct {
 	tree  *template.Template
 	css   string // stylesheet source, "" when none
 	cssF  string
+}
+
+// markNew turns the diagnostics added since before into warnings that strict
+// mode makes errors.
+func (g *generator) markNew(before int) {
+	for i := before; i < len(g.diags); i++ {
+		g.diags[i].Warn, g.diags[i].Strict = true, true
+	}
 }
 
 func (g *generator) add(d Diagnostic) {
@@ -156,7 +172,7 @@ func Generate(in Input) (*Result, error) {
 		return nil, err
 	}
 	res := &Result{Files: map[string][]byte{}}
-	res.Diagnostics, res.Warnings = splitWarnings(g.diags)
+	res.Diagnostics, res.Warnings = splitWarnings(g.diags, in.Strict)
 	if !res.HasErrors() {
 		if err := g.emit(res, main); err != nil {
 			return res, err
@@ -185,7 +201,7 @@ func Analyze(in Input) (*Analysis, error) {
 		return nil, err
 	}
 	a := &Analysis{}
-	a.Diagnostics, a.Warnings = splitWarnings(g.diags)
+	a.Diagnostics, a.Warnings = splitWarnings(g.diags, in.Strict)
 	for _, c := range main {
 		if g.tpl[c].tree != nil {
 			a.Components = append(a.Components, c)
@@ -298,7 +314,10 @@ func (g *generator) loadTemplates(p *Package, report bool) []*Component {
 			shapeDiag("OUI0003", fmt.Sprintf("%s is declared inside a function; declare it at the top level", name), true)
 			continue
 		case !declared:
+			before := len(g.diags)
 			shapeDiag("OUI0001", fmt.Sprintf("%s.html has no component: declare `type %s struct { oneui.Base }`", name, name), false)
+			// A data file may be plain HTML; a misspelt component name is still worth saying.
+			g.markNew(before)
 			continue
 		case sh.generic || !sh.isStruct || !sh.embedsComp:
 			shapeDiag("OUI0003", fmt.Sprintf("%s must be a non-generic struct type that embeds oneui.Base", name), true)
@@ -356,7 +375,7 @@ func (g *generator) checkDirectives(file, src string) {
 		if len(t) < 2 || t[0] != '@' || !(t[1] >= 'a' && t[1] <= 'z' || t[1] >= 'A' && t[1] <= 'Z') {
 			return
 		}
-		g.add(Diagnostic{ID: "OUI0085", File: file, Line: line, Col: len(text) - len(t) + 1,
+		g.add(Diagnostic{ID: "OUI0085", Warn: true, Strict: true, File: file, Line: line, Col: len(text) - len(t) + 1,
 			Msg: "templates take no @ directives, the line would be shown as text: delete it (components come from the imports of the component package), or write &#64; for a literal @"})
 	}
 }
@@ -474,25 +493,41 @@ func (g *generator) checkCSS(c *Component, pt *parsedTemplate) {
 	for _, e := range template.Errors(perr) {
 		g.add(Diagnostic{ID: e.ID, File: pt.cssF, Line: e.Line, Col: e.Col, Msg: e.Msg})
 	}
-	var walk func(rs []*template.Rule, inFace bool)
-	walk = func(rs []*template.Rule, inFace bool) {
+	at := func(id string, pos template.Pos, msg string) {
+		g.add(Diagnostic{ID: id, File: pt.cssF, Line: pos.Line, Col: pos.Col, Msg: msg})
+	}
+	var walk func(rs []*template.Rule)
+	walk = func(rs []*template.Rule) {
 		for _, r := range rs {
-			if r.At == "font-face" {
+			// These hold descriptors, not properties.
+			if r.At == "font-face" || r.At == "property" || r.At == "counter-style" {
 				continue
 			}
 			for _, d := range r.Decls {
-				id, msg := template.CheckDecl(d.Name, d.Value)
-				switch id {
+				switch id, msg := template.CheckDecl(d.Name, d.Value); id {
 				case "OUI0101":
-					g.add(Diagnostic{ID: id, File: pt.cssF, Line: d.Pos.Line, Col: d.Pos.Col, Msg: msg})
+					at(id, d.Pos, msg)
 				case "OUI0102":
-					g.add(Diagnostic{ID: id, File: pt.cssF, Line: d.ValuePos.Line, Col: d.ValuePos.Col, Msg: msg})
+					at(id, d.ValuePos, msg)
+				default:
+					if id, msg := template.CheckValue(d.Name, d.Value); id != "" {
+						before := len(g.diags)
+						at(id, d.ValuePos, msg)
+						g.markNew(before)
+					}
 				}
 			}
-			walk(r.Rules, false)
+			walk(r.Rules)
 		}
 	}
-	walk(sheet.Rules, false)
+	walk(sheet.Rules)
+	if perr == nil {
+		for _, e := range template.Lint(pt.css, sheet) {
+			before := len(g.diags)
+			at(e.ID, template.Pos{Line: e.Line, Col: e.Col}, e.Msg)
+			g.markNew(before)
+		}
+	}
 	c.scope = scopeID(c.Pkg.ImportPath, c.Pkg.Dir, c.Name)
 	c.cssText = template.ScopeSheet(pt.css, sheet, "data-oui-"+c.scope)
 }

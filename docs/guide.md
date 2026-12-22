@@ -78,6 +78,18 @@ The caller's expressions read the caller's state, and its handlers run beside th
 - A name that is a parameter of the component stays a parameter. One that differs from a parameter only in case (`disabled` for `Disabled`) is `OUI0089`.
 - One element per component takes the marker, and not a row of an `each` block (`OUI0088`).
 
+## Stylesheets
+
+A component's `.css` file, a `style` attribute and a `style:` directive are checked when the component is generated: property names, values, selectors and at-rules. [css.md](css.md) says what is accepted.
+
+## Strict mode
+
+Newer releases check more than older ones. So that upgrading does not break a build, a new check on something an earlier release accepted is a warning. `oneui generate -strict` makes those warnings errors; use it in new projects:
+
+```go
+//go:generate go run recursiveai.org/go/oneui/cmd/oneui generate -strict
+```
+
 ## Window and document
 
 `<window on:keydown="Shortcut" />` and `<document on:visibilitychange="{Hidden = e.Hidden}" />` listen wherever focus is. They create no node, and inside `<template if>` they listen only while the block shows.

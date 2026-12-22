@@ -7,12 +7,15 @@ import (
 	"strings"
 
 	"recursiveai.org/go/oneui/internal/customname"
+	"recursiveai.org/go/oneui/internal/domevents"
 	"recursiveai.org/go/oneui/template"
 )
 
 // booleanAttrs are the HTML attributes whose presence is the value: `disabled="{Busy}"` adds or removes them.
-var booleanAttrs = words(`allowfullscreen async autofocus autoplay checked controls default defer disabled formnovalidate hidden inert
-	ismap itemscope loop multiple muted nomodule novalidate open playsinline readonly required reversed selected`)
+var booleanAttrs = words(`alpha allowfullscreen async autofocus autoplay checked controls default defer disabled disablepictureinpicture
+	disableremoteplayback formnovalidate hidden inert
+	ismap itemscope loop multiple muted nomodule novalidate open playsinline readonly required reversed selected
+	headingreset switch webkitdirectory`)
 
 func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
 
@@ -149,8 +152,15 @@ func (k *checker) element(el *template.Element) Item {
 		k.diagPos("OUI0010", el.Pos, "unknown element <%s>; use an HTML element, or a component name that starts with a capital letter", tag)
 		return nil
 	}
+	// HTML attribute names are ASCII case-insensitive.
+	for i := range el.Attrs {
+		if a := &el.Attrs[i]; !strings.Contains(a.Name, ":") {
+			a.Name = strings.ToLower(a.Name)
+		}
+	}
 	e := &Elem{Tag: tag, Pos: el.Pos, Scoped: k.scoped}
 	k.attributes(el, e, attrs, false)
+	k.fixedValues(el)
 	e.Children = k.block(el.Children)
 	return e
 }
@@ -220,7 +230,7 @@ func (k *checker) attributes(el *template.Element, e *Elem, own map[string]bool,
 		case k.proxy != nil:
 			k.proxyAttr(e, a)
 		default:
-			if len(name) > 2 && strings.HasPrefix(name, "on") && eventPayload[name[2:]] != "" && !svg && !k.custom {
+			if len(name) > 2 && strings.HasPrefix(name, "on") && domevents.Element[name[2:]].Payload != "" && !svg && !k.custom {
 				k.diagPos("OUI0014", a.Pos, "write on:%s=\"Handler\" instead of the HTML attribute %s", name[2:], name)
 				continue
 			}
@@ -319,6 +329,9 @@ func (k *checker) directive(el *template.Element, e *Elem, a *template.Attr, typ
 				k.diagPos(id, a.ValuePos, "%s", msg)
 				return
 			}
+			if id, msg := template.CheckValue(rest, lit); id != "" {
+				k.newDiag(id, a.ValuePos, "%s", msg)
+			}
 			addStaticStyle(e, rest+": "+lit)
 			return
 		}
@@ -345,18 +358,19 @@ func (k *checker) listener(e *Elem, a *template.Attr, event string, eventPos tem
 			k.proxyListener(e, a, ev, eventPos)
 			return
 		}
-		if _, dom := eventPayload[event]; !dom {
+		if _, dom := domevents.Element[event]; !dom {
 			k.diagPos("OUI0082", eventPos, "%s declares no event %q; declare `%s oneui.Signal[...]` on %s (its events: %s), or listen for a standard DOM event", k.proxy.Name, event, exportName(event), k.proxy.Name, k.proxy.eventList())
 			return
 		}
 	}
-	payload, ok := eventPayload[event]
-	if own, found := globalEvents[k.global][event]; found {
-		payload, ok = own, true
+	info, ok := domevents.Lookup(k.global, event)
+	if event == "resize" && k.global == "document" {
+		ok = false // the window is resized, the document is not (CSSOM View)
 	}
+	payload := info.Payload
 	if !ok && k.custom && event != "" {
 		// Custom elements raise events of any name; the payload is the plain DOM event.
-		payload, ok = "DomEvent", true
+		payload, ok = domevents.Plain, true
 	}
 	if !ok {
 		k.diagPos("OUI0020", eventPos, "unknown DOM event %q", event)
@@ -386,7 +400,7 @@ func (k *checker) listener(e *Elem, a *template.Attr, event string, eventPos tem
 		k.diagPos("OUI0022", a.ValuePos, "handler %s must not return a value", name)
 		return
 	case len(m.Params) == 0:
-	case len(m.Params) == 1 && (m.Params[0].TypeName == payload || m.Params[0].TypeName == "DomEvent" || m.Params[0].TypeName == "Event"):
+	case len(m.Params) == 1 && domevents.Accepts(payload, m.Params[0].TypeName):
 		l.Payload = true
 	default:
 		k.diagPos("OUI0022", a.ValuePos, "handler %s must be func() or take the event: func(e *oneui.Event); a parameter type named for another kind of event (%s is the kind of %s) is rejected", name, payload, event)
@@ -572,6 +586,10 @@ func (k *checker) styleAttr(e *Elem, a *template.Attr) {
 				off = d.ValuePos.Offset
 			}
 			k.diagAtValue(a, off, id, msg)
+		} else if id, msg := template.CheckValue(d.Name, d.Value); id != "" {
+			before := len(k.g.diags)
+			k.diagAtValue(a, d.ValuePos.Offset, id, msg)
+			k.g.markNew(before)
 		}
 	}
 	ia.Static = text
@@ -1085,17 +1103,6 @@ func (k *checker) forwardedAttrs(c *Component, el *template.Element, attrs []tem
 	k.attributes(fake, e, htmlElements[c.ForwardTag], false)
 	k.into, k.intoType = "", ""
 	return e
-}
-
-// globalEvents are the events only the window or the document has, with their payload kinds; both
-// also take every element event.
-var globalEvents = map[string]map[string]string{
-	"window": {
-		"resize": "ResizeEvent", "beforeprint": "DomEvent", "afterprint": "DomEvent", "online": "DomEvent",
-		"offline": "DomEvent", "languagechange": "DomEvent", "pageshow": "DomEvent", "pagehide": "DomEvent",
-		"visibilitychange": "VisibilityChangeEvent",
-	},
-	"document": {"visibilitychange": "VisibilityChangeEvent", "fullscreenchange": "DomEvent", "fullscreenerror": "DomEvent"},
 }
 
 // globalElement checks <window> and <document>: only on: attributes and no content (OUI0087).

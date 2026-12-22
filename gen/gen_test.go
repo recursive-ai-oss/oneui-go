@@ -59,7 +59,7 @@ type Child struct {
 
 func run(t *testing.T, goSrc string, files map[string]string) *gen.Result {
 	t.Helper()
-	in := gen.Input{Files: map[string]string{"comp.go": goSrc}, ImportPath: "example.test/p"}
+	in := gen.Input{Files: map[string]string{"comp.go": goSrc}, ImportPath: "example.test/p", Strict: true}
 	for n, c := range files {
 		in.Files[n] = c
 	}

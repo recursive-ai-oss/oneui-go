@@ -3,6 +3,7 @@ package template
 import (
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // Sheet is a parsed component stylesheet.
@@ -10,7 +11,9 @@ type Sheet struct {
 	Rules []*Rule
 }
 
-// Rule is a style rule (At empty) or an at-rule.
+// Rule is a style rule (At empty) or an at-rule. A style rule may hold nested
+// rules (CSS Nesting 1) beside its declarations; their order in the source is
+// the order of the offsets of Decl.Pos and Rule.Start.
 type Rule struct {
 	At       string // at-rule name without '@', lower case; empty for a style rule
 	Start    Pos    // first character (the '@' or the selector)
@@ -19,7 +22,7 @@ type Rule struct {
 	Open     Pos    // the '{', or the zero Pos for a statement at-rule
 	HasBlock bool
 	Decls    []Decl
-	Rules    []*Rule // rules inside @media, @supports, @layer, @keyframes
+	Rules    []*Rule // rules inside a block at-rule, or nested in a style rule
 }
 
 // Decl is one declaration, "name: value".
@@ -32,7 +35,12 @@ type Decl struct {
 }
 
 // supportedAt lists the at-rules a component stylesheet may use.
-var supportedAt = map[string]bool{"media": true, "supports": true, "layer": true, "keyframes": true, "font-face": true}
+var supportedAt = map[string]bool{"media": true, "supports": true, "layer": true, "keyframes": true, "font-face": true,
+	"container": true, "property": true, "counter-style": true}
+
+// groupingAt are the at-rules that hold rules, and the only ones that may also
+// be nested inside a style rule (CSS Nesting 1 section 3).
+var groupingAt = map[string]bool{"media": true, "supports": true, "layer": true, "container": true}
 
 // cssParser holds the state of one stylesheet parse.
 type cssParser struct {
@@ -40,27 +48,49 @@ type cssParser struct {
 	lines []int
 	errs  []*Error
 	depth int
+	last  *Pos
+	// frames is set inside @keyframes, whose blocks hold declarations only.
+	frames bool
 }
 
-func (p *cssParser) at(off int) Pos { return PosAt(p.src, p.lines, off) }
+// at converts a byte offset to a position. It counts the column on from the
+// last one asked for on the same line: counting from the start of the line each
+// time is quadratic for a stylesheet written on one line.
+func (p *cssParser) at(off int) Pos {
+	if last := p.last; last != nil && last.Offset > 0 && off >= last.Offset && off <= len(p.src) && strings.IndexByte(p.src[last.Offset:off], '\n') < 0 {
+		*last = Pos{Offset: off, Line: last.Line, Col: last.Col + utf8.RuneCountInString(p.src[last.Offset:off])}
+		return *last
+	}
+	pos := PosAt(p.src, p.lines, off)
+	if p.last == nil {
+		p.last = new(Pos)
+	}
+	*p.last = pos
+	return pos
+}
 func (p *cssParser) fail(off int, id, msg string) {
 	pos := p.at(off)
 	p.errs = append(p.errs, &Error{ID: id, Line: pos.Line, Col: pos.Col, Offset: pos.Offset, Msg: msg})
 }
 
 // ParseCSS parses a component stylesheet. It reports OUI0100 for syntax
-// errors and OUI0103 for constructs a component stylesheet cannot hold
-// (@import, nested rules, unsupported at-rules, unknown pseudo-classes). It
-// keeps going after an error, so one call lists every problem it can find.
-// Property names and values are checked separately by CheckDecl.
+// errors, OUI0103 for constructs a component stylesheet cannot hold (@import,
+// unsupported at-rules, unknown pseudo-classes), OUI0105 for a container query
+// the renderer does not evaluate and OUI0106 for an @property or
+// @counter-style rule it would drop. It keeps going after an error, so one call
+// lists every problem it can find. Property names and values are checked
+// separately by CheckDecl and CheckValue, and the stricter rules of this
+// version by Lint.
 func ParseCSS(src string) (*Sheet, error) {
 	p := &cssParser{src: src, lines: lineStarts(src)}
 	if len(src) > MaxSource {
 		return &Sheet{}, ErrorList{{ID: "OUI0100", Line: 1, Col: 1, Msg: "stylesheet is too large"}}
 	}
 	sh := &Sheet{}
-	end := p.parseRules(0, &sh.Rules, false)
-	_ = end
+	p.parseRules(0, &sh.Rules, false)
+	if len(p.errs) == 0 {
+		p.checkExpansion(sh.Rules)
+	}
 	sort.SliceStable(p.errs, func(i, j int) bool { return p.errs[i].Offset < p.errs[j].Offset })
 	if len(p.errs) > 0 {
 		return sh, ErrorList(p.errs)
@@ -210,22 +240,15 @@ func (p *cssParser) parseRules(i int, out *[]*Rule, inBlock bool) int {
 			}
 			continue
 		}
-		prelude := strings.TrimSpace(s[start:stop])
-		r := &Rule{Start: p.at(start), Prelude: prelude, PreludeO: start}
-		if isAt {
-			name := atName(prelude)
-			r.At = strings.ToLower(name)
-			r.Prelude = strings.TrimSpace(prelude[1+len(name):])
-			r.PreludeO = start + 1 + len(name) + (len(prelude[1+len(name):]) - len(strings.TrimLeft(prelude[1+len(name):], " \t\r\n")))
-			if !supportedAt[r.At] {
-				p.fail(start, "OUI0103", "@"+name+" is not supported in a component stylesheet; move it to the app's global styles")
-			}
-		}
+		r := p.newRule(start, stop, isAt)
 		if stmtEnd {
 			if stop < len(s) && s[stop] == ';' {
 				i = stop + 1
 			} else {
 				i = stop
+			}
+			if isAt && (r.At == "container" || r.At == "property" || r.At == "counter-style") {
+				p.fail(start, "OUI0100", "expected '{' after @"+r.At)
 			}
 			*out = append(*out, r)
 			continue
@@ -241,20 +264,23 @@ func (p *cssParser) parseRules(i int, out *[]*Rule, inBlock bool) int {
 		switch {
 		case isAt && !supportedAt[r.At]:
 			// skipped
-		case isAt && (r.At == "media" || r.At == "supports" || r.At == "layer"):
+		case isAt && (groupingAt[r.At] || r.At == "keyframes"):
+			if r.At == "container" {
+				p.checkContainer(r)
+			}
 			// the body holds rules; parse it in place with a bound
-			sub := &cssParser{src: s[:closeAt], lines: p.lines, depth: p.depth}
+			if p.last == nil {
+				p.last = new(Pos)
+			}
+			sub := &cssParser{src: s[:closeAt], lines: p.lines, depth: p.depth, frames: r.At == "keyframes", last: p.last}
 			sub.parseRules(stop+1, &r.Rules, false)
 			p.errs = append(p.errs, sub.errs...)
-		case isAt && r.At == "keyframes":
-			sub := &cssParser{src: s[:closeAt], lines: p.lines, depth: p.depth}
-			sub.parseRules(stop+1, &r.Rules, false)
-			p.errs = append(p.errs, sub.errs...)
-		case isAt: // font-face
-			p.parseDecls(stop+1, closeAt, r)
+		case isAt: // font-face, property, counter-style: descriptors
+			p.parseBody(stop+1, closeAt, r, false)
+			p.checkDescriptorRule(r)
 		default:
 			p.checkSelector(r.PreludeO, r.Prelude)
-			p.parseDecls(stop+1, closeAt, r)
+			p.parseBody(stop+1, closeAt, r, !p.frames)
 		}
 		*out = append(*out, r)
 		if closeAt >= len(s) {
@@ -262,6 +288,33 @@ func (p *cssParser) parseRules(i int, out *[]*Rule, inBlock bool) int {
 		}
 		i = closeAt + 1
 	}
+}
+
+// newRule reads the prelude src[start:stop] of a style rule or an at-rule.
+func (p *cssParser) newRule(start, stop int, isAt bool) *Rule {
+	prelude := strings.TrimSpace(p.src[start:stop])
+	r := &Rule{Start: p.at(start), Prelude: prelude, PreludeO: start}
+	if isAt {
+		name := atName(prelude)
+		rest := prelude[1+len(name):]
+		r.At = strings.ToLower(name)
+		r.Prelude = strings.TrimSpace(rest)
+		r.PreludeO = start + 1 + len(name) + (len(rest) - len(strings.TrimLeft(rest, " \t\r\n\f")))
+		if !supportedAt[r.At] {
+			p.fail(start, "OUI0103", unsupportedAt(r.At, name))
+		}
+	}
+	return r
+}
+
+func unsupportedAt(at, name string) string {
+	switch at {
+	case "scope":
+		return "@scope is not supported: the renderer reads it and never applies it; use nested rules"
+	case "starting-style":
+		return "@starting-style is not supported: the renderer does not start transitions from it"
+	}
+	return "@" + name + " is not supported in a component stylesheet; move it to the app's global styles"
 }
 
 func atName(prelude string) string {
@@ -273,7 +326,11 @@ func atName(prelude string) string {
 }
 
 // parseDecls parses the declarations in src[from:to].
-func (p *cssParser) parseDecls(from, to int, r *Rule) {
+func (p *cssParser) parseDecls(from, to int, r *Rule) { p.parseBody(from, to, r, false) }
+
+// parseBody parses the block src[from:to] of r: declarations and, when nest is
+// set, nested style rules and grouping at-rules (CSS Nesting 1).
+func (p *cssParser) parseBody(from, to int, r *Rule, nest bool) {
 	s := p.src[:to]
 	sub := &cssParser{src: s, lines: p.lines}
 	i := from
@@ -288,23 +345,23 @@ func (p *cssParser) parseDecls(from, to int, r *Rule) {
 		}
 		start := i
 		stop := sub.scanTo(i, ";{")
-		if stop < len(s) && s[stop] == '{' {
-			p.fail(start, "OUI0103", "nested rules are not supported in a component stylesheet; write each rule on its own")
+		custom := strings.HasPrefix(s[start:], "--")
+		if stop < len(s) && s[stop] == '{' && custom {
+			// A custom property may hold a block (CSS Variables 1 section 2).
 			if e := sub.matchBlock(stop); e >= 0 {
-				i = e + 1
-			} else {
-				i = len(s)
+				stop = sub.scanTo(e+1, ";")
 			}
+		}
+		if stop < len(s) && s[stop] == '{' || nest && s[start] == '@' {
+			i = p.parseNested(start, stop, to, r, nest)
 			continue
 		}
-		text := s[start:stop]
 		colon := sub.scanTo(start, ":;")
 		if colon >= stop || colon >= len(s) || s[colon] != ':' {
 			p.fail(start, "OUI0100", "expected ':' in the declaration")
 			i = stop + 1
 			continue
 		}
-		_ = text
 		name := strings.TrimSpace(s[start:colon])
 		v := colon + 1
 		for v < stop && isSpace(s[v]) {
@@ -326,70 +383,48 @@ func (p *cssParser) parseDecls(from, to int, r *Rule) {
 	}
 }
 
-// pseudoClasses and pseudoElements are the ones a component stylesheet may
-// use (Selectors Level 4).
-var pseudoClasses = setOf("hover focus active disabled enabled checked first-child last-child only-child first-of-type last-of-type only-of-type nth-child nth-last-child nth-of-type nth-last-of-type not is where has root empty focus-within focus-visible link visited any-link placeholder-shown read-only read-write required optional indeterminate target lang dir default valid invalid in-range out-of-range scope global host defined")
-var pseudoElements = setOf("before after first-line first-letter placeholder selection marker backdrop file-selector-button")
-
-func setOf(s string) map[string]bool {
-	m := map[string]bool{}
-	for _, f := range strings.Fields(s) {
-		m[f] = true
-	}
-	return m
-}
-
-// checkSelector reports unknown pseudo-classes and pseudo-elements in a
-// selector list that starts at byte offset base.
-func (p *cssParser) checkSelector(base int, sel string) {
-	for i := 0; i < len(sel); i++ {
-		switch sel[i] {
-		case '"', '\'':
-			q := sel[i]
-			i++
-			for i < len(sel) && sel[i] != q {
-				if sel[i] == '\\' {
-					i++
-				}
-				i++
-			}
-		case '\\':
-			i++
-		case '[':
-			for i < len(sel) && sel[i] != ']' {
-				if sel[i] == '"' || sel[i] == '\'' {
-					q := sel[i]
-					i++
-					for i < len(sel) && sel[i] != q {
-						i++
-					}
-				}
-				i++
-			}
-		case ':':
-			j := i + 1
-			el := false
-			if j < len(sel) && sel[j] == ':' {
-				el = true
-				j++
-			}
-			k := j
-			for k < len(sel) && (sel[k] == '-' || sel[k] >= 'a' && sel[k] <= 'z' || sel[k] >= 'A' && sel[k] <= 'Z' || sel[k] >= '0' && sel[k] <= '9' || sel[k] == '_') {
-				k++
-			}
-			name := strings.ToLower(sel[j:k])
-			ok := pseudoClasses[name]
-			if el {
-				ok = pseudoElements[name]
-			} else if pseudoElements[name] && (name == "before" || name == "after" || name == "first-line" || name == "first-letter") {
-				ok = true // the one-colon spelling CSS 2 allows
-			}
-			if !ok {
-				p.fail(base+i, "OUI0103", "unsupported pseudo-"+map[bool]string{true: "element", false: "class"}[el]+" :"+name+" in a component stylesheet")
-			}
-			i = k - 1
+// parseNested parses a rule inside the block of r that starts at start and whose
+// prelude ends at stop, and returns the offset after it.
+func (p *cssParser) parseNested(start, stop, to int, r *Rule, nest bool) int {
+	s := p.src[:to]
+	block := stop < len(s) && s[stop] == '{'
+	end := stop + 1
+	if block {
+		e := (&cssParser{src: s}).matchBlock(stop)
+		if e < 0 {
+			e = len(s)
 		}
+		end = e + 1
 	}
+	if !nest {
+		p.fail(start, "OUI0103", "nested rules are not supported here; write each rule on its own")
+		return end
+	}
+	if p.depth >= MaxDepth {
+		p.fail(start, "OUI0100", "rules are nested too deeply")
+		return len(s)
+	}
+	isAt := s[start] == '@'
+	n := p.newRule(start, stop, isAt)
+	if !block || isAt && !groupingAt[n.At] {
+		if isAt && supportedAt[n.At] {
+			p.fail(start, "OUI0103", "@"+n.At+" cannot be nested in a style rule")
+		}
+		return end
+	}
+	n.HasBlock = true
+	n.Open = p.at(stop)
+	if n.At == "container" {
+		p.checkContainer(n)
+	}
+	if !isAt {
+		p.checkSelector(n.PreludeO, n.Prelude)
+	}
+	p.depth++
+	p.parseBody(stop+1, end-1, n, true)
+	p.depth--
+	r.Rules = append(r.Rules, n)
+	return end
 }
 
 // ---- property and value checks ------------------------------------------------------------
@@ -428,15 +463,13 @@ var keywordProps = map[string]kwSpec{
 	"column-fill":          kws(false, "auto balance balance-all"),
 	"column-span":          kws(false, "none all"),
 	"contain":              kws(false, "none strict content size layout style paint inline-size"),
-	// CSS UI 4 section 5.1; hand is the legacy alias of pointer.
-	"cursor":         kws(true, "auto default none context-menu help pointer hand progress wait cell crosshair text vertical-text alias copy move no-drop not-allowed grab grabbing all-scroll col-resize row-resize n-resize e-resize s-resize w-resize ne-resize nw-resize se-resize sw-resize ew-resize ns-resize nesw-resize nwse-resize zoom-in zoom-out"),
-	"direction":      kws(false, "ltr rtl"),
-	"empty-cells":    kws(false, "show hide"),
-	"fill-rule":      kws(false, "nonzero evenodd"),
-	"flex-direction": kws(false, "row row-reverse column column-reverse"),
-	"flex-wrap":      kws(false, "nowrap wrap wrap-reverse"),
-	"font-stretch":   kws(true, "normal condensed expanded ultra-condensed extra-condensed semi-condensed semi-expanded extra-expanded ultra-expanded"),
-	"font-style":     kws(true, "normal italic oblique"),
+	"direction":            kws(false, "ltr rtl"),
+	"empty-cells":          kws(false, "show hide"),
+	"fill-rule":            kws(false, "nonzero evenodd"),
+	"flex-direction":       kws(false, "row row-reverse column column-reverse"),
+	"flex-wrap":            kws(false, "nowrap wrap wrap-reverse"),
+	"font-stretch":         kws(true, "normal condensed expanded ultra-condensed extra-condensed semi-condensed semi-expanded extra-expanded ultra-expanded"),
+	"font-style":           kws(true, "normal italic oblique"),
 	// CSS Fonts 4 section 6.7: normal, or any of figure, spacing and fraction keywords with ordinal and slashed-zero.
 	"font-variant-numeric":    kws(false, "normal lining-nums oldstyle-nums proportional-nums tabular-nums diagonal-fractions stacked-fractions ordinal slashed-zero"),
 	"grid-auto-flow":          kws(false, "row column dense"),
@@ -558,8 +591,7 @@ func CheckDecl(name, value string) (id, msg string) {
 		return "", ""
 	}
 	for _, tok := range valueTokens(lv) {
-		// A vendor keyword (cursor: -webkit-grab) is written as a fallback beside the standard one.
-		if globalKeywords[tok] || spec.kw[tok] || lname == "cursor" && strings.HasPrefix(tok, "-") {
+		if globalKeywords[tok] || spec.kw[tok] {
 			continue
 		}
 		c := tok[0]
