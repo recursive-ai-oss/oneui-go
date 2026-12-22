@@ -496,6 +496,9 @@ func (c *Context) Source(n NodeID) (SourceLocation, bool) {
 // and type run in the order they were added. The sink is told once per node
 // and type, when the first handler is added.
 //
+// The focused element of a removed subtree still receives blur and focusout, so
+// such a handler may run after its component is disposed.
+//
 // n may be [WindowNode] or [DocumentNode]. No node removal ends such a listener:
 // keep the returned [Listener] and call Remove when the component is disposed
 // ([Disposer]).

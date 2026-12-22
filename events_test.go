@@ -40,7 +40,7 @@ func ExampleElementRef_ShowModal() {
 	fmt.Println("open", open)
 	err := dialog.Show()
 	fmt.Println(errors.Is(err, oneui.ErrInvalidState))
-	dialog.Close("ok")
+	dialog.CloseValue("ok")
 	// Output:
 	// open true
 	// true

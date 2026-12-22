@@ -133,17 +133,16 @@ func Accepts(payload, param string) bool {
 	return false
 }
 
-// Bubbles reports whether events of type name bubble. A name the table does not
-// hold, such as a custom element's own event, does. A type that bubbles on the
-// document only, such as visibilitychange, counts as bubbling.
+// Bubbles reports whether events of type name bubble from an element or the
+// document. A name neither table holds does: a custom element's own event, or a
+// name such as "message" that only the window has, above which there is
+// nothing. A type that bubbles on the document only, such as visibilitychange,
+// counts as bubbling.
 func Bubbles(name string) bool {
 	if i, ok := Element[name]; ok {
 		return i.Bubbles
 	}
 	if i, ok := Document[name]; ok {
-		return i.Bubbles
-	}
-	if i, ok := Window[name]; ok {
 		return i.Bubbles
 	}
 	return true

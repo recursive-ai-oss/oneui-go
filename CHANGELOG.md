@@ -31,6 +31,7 @@
 - The initial `cursor` of the `ui` package is `auto`: `Computed().Get("cursor")` returns `auto` for an element with none, where it returned `default`. `Tree.Cursor` resolves it and never returns `CursorAuto`: the text beam over a text field, where it returned `CursorDefault`, and the arrow elsewhere.
 - `changeset.MaxVersion` is deprecated and keeps its 1.1 value, 4: a backend of your own that compares with it refuses the newer sets. Compare with `VersionTyped`, `VersionGlobal` or `VersionTopLayer`.
 - A change set carries the lowest version that covers it, so sets that 1.1 stamped 3 may now be 1 or 2.
+- Removing the focused element now raises `blur` and `focusout` at it, and its handlers run (1.1 dropped them). A handler that saves on blur also runs when your own code removes the field, such as when Escape cancels an edit: set a flag before removing it, and check the flag in the handler. A handler added with `AddListener` may run after its component is disposed.
 - These events no longer bubble, as their specifications say: `mouseenter`, `mouseleave`, `pointerenter`, `pointerleave`, `load`, `error`, `toggle`, `resize`, `close`, `cancel`, `beforetoggle`, `command`, `contextlost`, `contextrestored`, `cuechange`, `scrollend`, `selectionchange`, `abort`, `canplay`, `canplaythrough`, `durationchange`, `emptied`, `ended`, `loadeddata`, `loadedmetadata`, `loadstart`, `pause`, `play`, `playing`, `progress`, `ratechange`, `seeked`, `seeking`, `stalled`, `suspend`, `timeupdate`, `volumechange` and `waiting` (and `readystatechange` on the document). A parent that listened for one of them no longer hears its children's: listen on the element itself, or for the bubbling `mouseover` and `mouseout` in place of `mouseenter` and `mouseleave`, and `pointerover` and `pointerout` in place of `pointerenter` and `pointerleave`. In a browser they did not bubble in 1.1 either; the hosts now agree.
 - The reference document's `Input` raises `beforeinput` first and changes nothing when a handler prevents it.
 - A page's own copy of `oneui-browser.js` must be the one of this release; an older one is refused with `browser.ErrScript`.
@@ -41,7 +42,6 @@
 
 ### Fixed
 
-- Removing the focused element raises `blur` and `focusout` at it.
 - A named string, bool or number value in text, an attribute or a two-way binding, and a two-way binding to an integer type other than `int`, generated Go that did not compile.
 - A two-way binding to an unsigned value shows and reads the whole range of its type.
 

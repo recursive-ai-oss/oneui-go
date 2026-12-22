@@ -66,7 +66,7 @@ func TestTopLayer(t *testing.T) {
 	if err := ctx.ShowDialog(dlg); !errors.Is(err, oneui.ErrInvalidState) {
 		t.Errorf("show on a modal dialog: %v", err)
 	}
-	if err := ctx.CloseDialog(dlg, ""); err != nil {
+	if err := ctx.CloseDialogValue(dlg, ""); err != nil {
 		t.Fatal(err)
 	}
 	pause()
@@ -74,7 +74,7 @@ func TestTopLayer(t *testing.T) {
 		t.Errorf("closed: %+v, %d close events", s, closes)
 	}
 	ctx.ShowDialog(dlg)
-	ctx.CloseDialog(dlg, "ok")
+	ctx.CloseDialogValue(dlg, "ok")
 	if s := state(dlg); s.ReturnValue != "ok" {
 		t.Errorf("return value: %+v", s)
 	}
@@ -88,7 +88,7 @@ func TestTopLayer(t *testing.T) {
 	if state(pop).PopoverOpen {
 		t.Error("the popover is still open")
 	}
-	ctx.TogglePopover(pop, true)
+	ctx.ForcePopover(pop, true)
 	ctx.HidePopover(pop)
 	if state(pop).PopoverOpen {
 		t.Error("the popover is still open after HidePopover")

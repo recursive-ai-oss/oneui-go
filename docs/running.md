@@ -22,7 +22,7 @@ What a mounted component can hear and do, and what a backend of your own has to 
 | `VisibilityChangeEvent` | `visibilitychange` on `<window>` and `<document>` | `Hidden` |
 | `DomEvent` | the other events of the HTML Standard: forms, dialogs, popovers, selection, media, animations, transitions, fullscreen, picture-in-picture | |
 
-`changeset.BubblesNot` and `changeset.IsCancelable` say which types bubble and which `PreventDefault` means something for, as the specification of each type does. The focused element of a subtree that is removed still receives `blur` and `focusout`.
+`changeset.BubblesNot` and `changeset.IsCancelable` say which types bubble and which `PreventDefault` means something for, as the specification of each type does. The focused element of a subtree that is removed still receives `blur` and `focusout`, also when your own code removed it: a handler that saves on blur needs a flag to tell that case apart.
 
 A `DataTransfer` carries the data of a drag, a clipboard event or a paste into a form control: `Data`, `SetData`, `ClearData`, `Types`, `Files`, `EffectAllowed` and `DropEffect`. A `copy` or `cut` handler fills it and calls `PreventDefault`; a `dragstart` handler fills it; a `dragover` handler that calls `PreventDefault` accepts the drop. In a browser a file's content arrives after the handler returns, so read it on a goroutine of its own.
 
@@ -30,7 +30,7 @@ The reference document raises what a user would, in a browser's order: `Click`, 
 
 ## Dialogs, popovers and fullscreen
 
-An `ElementRef` has `ShowModal`, `Show`, `Close`, `ReturnValue`, `IsDialogOpen`, `ShowPopover`, `HidePopover`, `TogglePopover`, `IsPopoverOpen`, `RequestFullscreen`, `ExitFullscreen` and `State`; `oneui.Context` has the same for a node id. The cases HTML makes exceptions are errors wrapping `oneui.ErrNotSupported` or `oneui.ErrInvalidState`, and a call that would change nothing records nothing.
+An `ElementRef` has `ShowModal`, `Show`, `Close`, `CloseValue`, `ReturnValue`, `IsDialogOpen`, `ShowPopover`, `HidePopover`, `TogglePopover`, `ForcePopover`, `IsPopoverOpen`, `RequestFullscreen`, `ExitFullscreen` and `State`; `oneui.Context` has the same for a node id. The cases HTML makes exceptions are errors wrapping `oneui.ErrNotSupported` or `oneui.ErrInvalidState`, and a call that would change nothing records nothing.
 
 ## Audio and video
 

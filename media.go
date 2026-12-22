@@ -2,6 +2,7 @@ package oneui
 
 import (
 	"fmt"
+	"math"
 
 	"recursiveai.org/go/oneui/changeset"
 )
@@ -89,11 +90,25 @@ func (m MediaElement) Pause() error { return m.do(changeset.MediaPause, 0) }
 // Load is element.load().
 func (m MediaElement) Load() error { return m.do(changeset.MediaLoad, 0) }
 
-// Seek sets currentTime, in seconds.
-func (m MediaElement) Seek(seconds float64) error { return m.do(changeset.MediaSeek, seconds) }
+// finite refuses a NaN or an infinity, which HTML's media members do not take.
+func (m MediaElement) finite(op changeset.MediaOp, what string, v float64) error {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return fmt.Errorf("%w: %s %v is not a finite number", ErrInvalidArgument, what, v)
+	}
+	return m.do(op, v)
+}
 
-// FastSeek is element.fastSeek(seconds).
-func (m MediaElement) FastSeek(seconds float64) error { return m.do(changeset.MediaFastSeek, seconds) }
+// Seek sets currentTime, in seconds. A NaN or an infinity is
+// [ErrInvalidArgument].
+func (m MediaElement) Seek(seconds float64) error {
+	return m.finite(changeset.MediaSeek, "time", seconds)
+}
+
+// FastSeek is element.fastSeek(seconds). A NaN or an infinity is
+// [ErrInvalidArgument].
+func (m MediaElement) FastSeek(seconds float64) error {
+	return m.finite(changeset.MediaFastSeek, "time", seconds)
+}
 
 // SetVolume sets volume, 0 to 1.
 func (m MediaElement) SetVolume(v float64) error {
@@ -106,14 +121,16 @@ func (m MediaElement) SetVolume(v float64) error {
 // SetMuted sets muted.
 func (m MediaElement) SetMuted(on bool) error { return m.do(changeset.MediaSetMuted, asNumber(on)) }
 
-// SetPlaybackRate sets playbackRate.
+// SetPlaybackRate sets playbackRate. A NaN or an infinity is
+// [ErrInvalidArgument].
 func (m MediaElement) SetPlaybackRate(rate float64) error {
-	return m.do(changeset.MediaSetPlaybackRate, rate)
+	return m.finite(changeset.MediaSetPlaybackRate, "rate", rate)
 }
 
-// SetDefaultPlaybackRate sets defaultPlaybackRate.
+// SetDefaultPlaybackRate sets defaultPlaybackRate. A NaN or an infinity is
+// [ErrInvalidArgument].
 func (m MediaElement) SetDefaultPlaybackRate(rate float64) error {
-	return m.do(changeset.MediaSetDefaultPlaybackRate, rate)
+	return m.finite(changeset.MediaSetDefaultPlaybackRate, "rate", rate)
 }
 
 // SetPreservesPitch sets preservesPitch.

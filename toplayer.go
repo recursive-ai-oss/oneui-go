@@ -10,8 +10,9 @@ import (
 // each wraps [ErrInvalidOperation].
 var (
 	// ErrNotSupported is a dialog method on an element that is not a dialog,
-	// or a popover method on one without the popover attribute (DOMException
-	// NotSupportedError).
+	// or a popover method on one without the popover attribute. The name is
+	// DOMException's NotSupportedError: it says the element is the wrong one,
+	// not that the host cannot, and it is not [errors.ErrUnsupported].
 	ErrNotSupported = fmt.Errorf("%w: NotSupportedError", ErrInvalidOperation)
 	// ErrInvalidState is a method the element's state does not allow, such
 	// as showModal on a dialog that is open but not modal (DOMException
@@ -71,6 +72,9 @@ func needPopover(s changeset.ElementState, method string) error {
 
 // ShowModal is dialog.showModal(). It does nothing on a dialog that is already
 // modal.
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
 func (c *Context) ShowModal(n NodeID) error {
 	return c.topLayer(n, changeset.NewShowModal(0), func(s changeset.ElementState) (bool, error) {
 		if err := needDialog(s, "ShowModal"); err != nil {
@@ -92,6 +96,9 @@ func (c *Context) ShowModal(n NodeID) error {
 
 // ShowDialog is dialog.show(). It does nothing on a dialog that is already open
 // and not modal.
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
 func (c *Context) ShowDialog(n NodeID) error {
 	return c.topLayer(n, changeset.NewShowDialog(0), func(s changeset.ElementState) (bool, error) {
 		if err := needDialog(s, "Show"); err != nil {
@@ -109,13 +116,25 @@ func (c *Context) ShowDialog(n NodeID) error {
 	})
 }
 
-// CloseDialog is dialog.close(); a returnValue, if one is given, becomes the
-// dialog's. It does nothing on a closed dialog.
-func (c *Context) CloseDialog(n NodeID, returnValue ...string) error {
-	ch := changeset.NewCloseDialog(0)
-	if len(returnValue) > 0 {
-		ch = changeset.NewCloseDialogValue(0, returnValue[0])
-	}
+// CloseDialog is dialog.close(). It leaves the return value and does nothing on
+// a closed dialog.
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
+func (c *Context) CloseDialog(n NodeID) error {
+	return c.closeDialog(n, changeset.NewCloseDialog(0))
+}
+
+// CloseDialogValue is dialog.close(value): value becomes the dialog's return
+// value. It does nothing on a closed dialog.
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
+func (c *Context) CloseDialogValue(n NodeID, value string) error {
+	return c.closeDialog(n, changeset.NewCloseDialogValue(0, value))
+}
+
+func (c *Context) closeDialog(n NodeID, ch changeset.Change) error {
 	return c.topLayer(n, ch, func(s changeset.ElementState) (bool, error) {
 		return s.DialogOpen, needDialog(s, "Close")
 	})
@@ -134,6 +153,9 @@ func mayShowPopover(s changeset.ElementState) (bool, error) {
 }
 
 // ShowPopover is element.showPopover(). It does nothing on a showing popover.
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
 func (c *Context) ShowPopover(n NodeID) error {
 	return c.topLayer(n, changeset.NewShowPopover(0), func(s changeset.ElementState) (bool, error) {
 		if err := needPopover(s, "ShowPopover"); err != nil || s.PopoverOpen {
@@ -144,26 +166,41 @@ func (c *Context) ShowPopover(n NodeID) error {
 }
 
 // HidePopover is element.hidePopover(). It does nothing on a hidden popover.
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
 func (c *Context) HidePopover(n NodeID) error {
 	return c.topLayer(n, changeset.NewHidePopover(0), func(s changeset.ElementState) (bool, error) {
 		return s.PopoverOpen, needPopover(s, "HidePopover")
 	})
 }
 
-// TogglePopover is element.togglePopover(force): with force it only shows the
-// popover (true) or only hides it (false).
-func (c *Context) TogglePopover(n NodeID, force ...bool) error {
-	ch := changeset.NewTogglePopover(0)
-	if len(force) > 0 {
-		ch = changeset.NewForcePopover(0, force[0])
-	}
+// TogglePopover is element.togglePopover(): it shows a hidden popover and hides
+// a showing one.
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
+func (c *Context) TogglePopover(n NodeID) error {
+	return c.togglePopover(n, changeset.NewTogglePopover(0), nil)
+}
+
+// ForcePopover is element.togglePopover(open): it only shows the popover (true)
+// or only hides it (false).
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
+func (c *Context) ForcePopover(n NodeID, open bool) error {
+	return c.togglePopover(n, changeset.NewForcePopover(0, open), &open)
+}
+
+func (c *Context) togglePopover(n NodeID, ch changeset.Change, force *bool) error {
 	return c.topLayer(n, ch, func(s changeset.ElementState) (bool, error) {
 		if err := needPopover(s, "TogglePopover"); err != nil {
 			return false, err
 		}
 		open := !s.PopoverOpen
-		if len(force) > 0 {
-			open = force[0]
+		if force != nil {
+			open = *force
 		}
 		switch {
 		case open == s.PopoverOpen:
@@ -177,6 +214,9 @@ func (c *Context) TogglePopover(n NodeID, force ...bool) error {
 
 // RequestFullscreen is element.requestFullscreen(). The outcome is the
 // element's fullscreenchange or fullscreenerror event.
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
 func (c *Context) RequestFullscreen(n NodeID) error {
 	return c.topLayer(n, changeset.NewRequestFullscreen(0), func(s changeset.ElementState) (bool, error) {
 		return !s.Fullscreen, nil
@@ -189,6 +229,9 @@ func (c *Context) ExitFullscreen() {
 }
 
 // ShowModal shows the dialog as modal; see [Context.ShowModal].
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
 func (r *ElementRef) ShowModal() error {
 	if err := r.check(); err != nil {
 		return err
@@ -197,6 +240,9 @@ func (r *ElementRef) ShowModal() error {
 }
 
 // Show is dialog.show(); see [Context.ShowDialog].
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
 func (r *ElementRef) Show() error {
 	if err := r.check(); err != nil {
 		return err
@@ -205,14 +251,32 @@ func (r *ElementRef) Show() error {
 }
 
 // Close closes the dialog; see [Context.CloseDialog].
-func (r *ElementRef) Close(returnValue ...string) error {
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
+func (r *ElementRef) Close() error {
 	if err := r.check(); err != nil {
 		return err
 	}
-	return r.ctx.CloseDialog(r.node, returnValue...)
+	return r.ctx.CloseDialog(r.node)
+}
+
+// CloseValue closes the dialog with a return value; see
+// [Context.CloseDialogValue].
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
+func (r *ElementRef) CloseValue(value string) error {
+	if err := r.check(); err != nil {
+		return err
+	}
+	return r.ctx.CloseDialogValue(r.node, value)
 }
 
 // ShowPopover shows the element as a popover; see [Context.ShowPopover].
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
 func (r *ElementRef) ShowPopover() error {
 	if err := r.check(); err != nil {
 		return err
@@ -221,6 +285,9 @@ func (r *ElementRef) ShowPopover() error {
 }
 
 // HidePopover hides the popover; see [Context.HidePopover].
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
 func (r *ElementRef) HidePopover() error {
 	if err := r.check(); err != nil {
 		return err
@@ -229,15 +296,32 @@ func (r *ElementRef) HidePopover() error {
 }
 
 // TogglePopover toggles the popover; see [Context.TogglePopover].
-func (r *ElementRef) TogglePopover(force ...bool) error {
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
+func (r *ElementRef) TogglePopover() error {
 	if err := r.check(); err != nil {
 		return err
 	}
-	return r.ctx.TogglePopover(r.node, force...)
+	return r.ctx.TogglePopover(r.node)
+}
+
+// ForcePopover shows or hides the popover; see [Context.ForcePopover].
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
+func (r *ElementRef) ForcePopover(open bool) error {
+	if err := r.check(); err != nil {
+		return err
+	}
+	return r.ctx.ForcePopover(r.node, open)
 }
 
 // RequestFullscreen shows the element on the whole screen; see
 // [Context.RequestFullscreen].
+//
+// Where the document tracks element state the call commits first, and returns
+// [ErrReentrant] from inside a build or update.
 func (r *ElementRef) RequestFullscreen() error {
 	if err := r.check(); err != nil {
 		return err
