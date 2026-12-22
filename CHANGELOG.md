@@ -35,7 +35,7 @@
 - The reference document's `Input` raises `beforeinput` first and changes nothing when a handler prevents it.
 - A page's own copy of `oneui-browser.js` must be the one of this release; an older one is refused with `browser.ErrScript`.
 - Checks that would reject a template 1.1 accepted are warnings, and errors with `-strict`: a CSS value that does not fit its property (an unknown `cursor` among them), a pseudo-class, pseudo-element or `&` where nothing would apply it, a property a pseudo-element does not take, an `@word` line at the top of a template that would show as text (`OUI0085`; write `&#64;` for a literal `@`), and a canvas size the browser ignores.
-- An `.html` file with no component of its name, which stopped the build with `OUI0001`, is now a warning (an error with `-strict`), so a plain HTML data file can sit in the package.
+- An `.html` file with no component of its name, which stopped the build with `OUI0001`, is no longer a diagnostic, so a plain HTML file can sit in the package. `oneui generate` prints a note for one named like a component, in case the name is misspelt; `-strict-templates` (`gen.Input.StrictTemplates`) makes it `OUI0001` again.
 - The error for a duplicate `each` key names the two rows and the key. It still wraps `oneui.ErrDuplicateKey`, and the list keeps the rows it showed.
 - A `ui.TextMeasurer` must not keep the `*TextStyle` it is given after the call returns.
 

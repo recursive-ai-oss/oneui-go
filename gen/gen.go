@@ -112,9 +112,14 @@ type Input struct {
 	RuntimeImport string
 	// Strict makes errors of the warnings for constructs that earlier versions
 	// accepted: CSS values and pseudo-element rules that would not apply, sizes
-	// a canvas ignores, stray template directives and .html files without a
-	// component. The default is false: they are reported in Result.Warnings.
+	// a canvas ignores and stray template directives. The default is false: they
+	// are reported in Result.Warnings.
 	Strict bool
+	// StrictTemplates reports an .html file that has no component of its name
+	// (OUI0001), to catch a misspelt name. The default is false: such a file is
+	// not a template, so plain HTML files may sit in the package. Strict does
+	// not set it.
+	StrictTemplates bool
 }
 
 // Result is the outcome of Generate.
@@ -168,7 +173,7 @@ func Generate(in Input) (*Result, error) {
 }
 
 func toCompiler(in Input) compiler.Input {
-	out := compiler.Input{Files: in.Files, Dir: in.Dir, ImportPath: in.ImportPath, RuntimeImport: in.RuntimeImport, Strict: in.Strict}
+	out := compiler.Input{Files: in.Files, Dir: in.Dir, ImportPath: in.ImportPath, RuntimeImport: in.RuntimeImport, Strict: in.Strict, StrictTemplates: in.StrictTemplates}
 	for _, l := range in.Libraries {
 		out.Libraries = append(out.Libraries, compiler.Library(l))
 	}

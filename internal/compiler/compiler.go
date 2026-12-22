@@ -64,6 +64,8 @@ type Input struct {
 	RuntimeImport string
 	// Strict makes errors of the warnings added for templates that already built.
 	Strict bool
+	// StrictTemplates reports an .html file with no component (OUI0001).
+	StrictTemplates bool
 }
 
 // Result is the outcome of Generate.
@@ -314,10 +316,10 @@ func (g *generator) loadTemplates(p *Package, report bool) []*Component {
 			shapeDiag("OUI0003", fmt.Sprintf("%s is declared inside a function; declare it at the top level", name), true)
 			continue
 		case !declared:
-			before := len(g.diags)
-			shapeDiag("OUI0001", fmt.Sprintf("%s.html has no component: declare `type %s struct { oneui.Base }`", name, name), false)
-			// A data file may be plain HTML; a misspelt component name is still worth saying.
-			g.markNew(before)
+			// Not a template: a plain HTML file may sit in the package.
+			if g.in.StrictTemplates {
+				shapeDiag("OUI0001", fmt.Sprintf("%s.html has no component: declare `type %s struct { oneui.Base }`", name, name), false)
+			}
 			continue
 		case sh.generic || !sh.isStruct || !sh.embedsComp:
 			shapeDiag("OUI0003", fmt.Sprintf("%s must be a non-generic struct type that embeds oneui.Base", name), true)

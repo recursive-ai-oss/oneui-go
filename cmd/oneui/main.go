@@ -58,6 +58,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -76,7 +77,7 @@ const generatedMark = gen.GeneratedMark
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "generate" {
-		fmt.Fprintln(stderr, "usage: oneui generate [-strict] [-dir DIR] [-use IMPORT[=DIR]]...")
+		fmt.Fprintln(stderr, "usage: oneui generate [-strict] [-strict-templates] [-dir DIR] [-use IMPORT[=DIR]]...")
 		return 2
 	}
 	fl := flag.NewFlagSet("generate", flag.ContinueOnError)
@@ -85,6 +86,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var uses useFlags
 	fl.Var(&uses, "use", "import path (and optionally =directory) of a package whose components templates may use; repeatable")
 	strict := fl.Bool("strict", false, "fail on the warnings for constructs that earlier versions accepted")
+	strictTemplates := fl.Bool("strict-templates", false, "fail on an .html file that has no component of its name")
 	runtime := fl.String("runtime", "", "import path of the runtime the generated code calls (default recursiveai.org/go/oneui)")
 	if err := fl.Parse(args[1:]); err != nil {
 		return 2
@@ -95,7 +97,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	root, modPath := findModule(abs)
-	in := gen.Input{Files: map[string]string{}, RuntimeImport: *runtime, Strict: *strict}
+	in := gen.Input{Files: map[string]string{}, RuntimeImport: *runtime, Strict: *strict, StrictTemplates: *strictTemplates}
 	if root != "" {
 		rel, _ := filepath.Rel(root, abs)
 		in.ImportPath = joinImport(modPath, filepath.ToSlash(rel))
@@ -163,7 +165,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "oneui:", err)
 		return 1
 	}
+	for _, name := range unpaired(in.Files, res.Files) {
+		fmt.Fprintf(stderr, "note: %s has no component of its name, so it is not a template\n", filepath.Join(*dir, name))
+	}
 	return 0
+}
+
+// unpaired returns the .html files of the package that are named like a
+// component, with a capital letter, and generated nothing: perhaps a misspelt
+// name. It is only worth a note, since plain HTML files may sit in a package.
+func unpaired(files map[string]string, out map[string][]byte) []string {
+	var names []string
+	for f := range files {
+		base, ok := strings.CutSuffix(f, ".html")
+		if ok && !strings.Contains(f, "/") && base != "" && base[0] >= 'A' && base[0] <= 'Z' && out[base+"_oneui.go"] == nil {
+			names = append(names, f)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // maxTypeLibs bounds how many imported packages one run loads.
