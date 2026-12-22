@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -18,6 +19,11 @@ const (
 	DeltaPage
 )
 
+// String returns "Pixel", "Line" or "Page".
+func (m DeltaMode) String() string {
+	return enumName([]string{"Pixel", "Line", "Page"}, "DeltaMode", uint8(m))
+}
+
 // KeyLocation says which of two or more keys of one name was pressed (UI
 // Events, KeyboardEvent.location).
 type KeyLocation uint8
@@ -29,6 +35,18 @@ const (
 	LocationRight
 	LocationNumpad
 )
+
+// String returns "Standard", "Left", "Right" or "Numpad".
+func (l KeyLocation) String() string {
+	return enumName([]string{"Standard", "Left", "Right", "Numpad"}, "KeyLocation", uint8(l))
+}
+
+func enumName(names []string, typ string, v uint8) string {
+	if int(v) < len(names) {
+		return names[v]
+	}
+	return typ + "(" + strconv.Itoa(int(v)) + ")"
+}
 
 // DragEffects is a set of drag-and-drop operations (HTML, the drag data
 // store's allowed effects and drop effect).

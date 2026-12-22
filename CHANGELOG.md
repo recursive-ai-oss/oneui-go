@@ -12,11 +12,21 @@
 - `ui.CursorShape` has every keyword of CSS UI 4 (`CursorAuto`, `CursorNone` ... `CursorZoomOut`), and `ParseCursorShape` also reads CSS keywords.
 - A warning (`OUI0051`) for an `each` key that reads neither the item nor the index, so every row has the same key.
 - For generated code: `rt.ClassSet`, `rt.ParseInt`, `rt.ParseUint`, `rt.ListenValue`, `rt.ListenChecked`, `rt.ForwardSlot`, `rt.ForwardStyle`, `rt.ForwardAttr`, `Scope.Classes`, `Scope.OnClasses`, `Scope.Forward`, `Scope.Forwards`, `Scope.ForwardsAttr`, `rt.Target`, `HTML.NewTarget`, `HTML.Forward` and `HTML.Target`.
+- Events: `beforeinput`, the composition, clipboard, drag, touch, pointer, selection, media and other events of the HTML Standard's event index, with their data on `oneui.Event` (`changeset.DataTransfer`, `TouchLists`, pointer, wheel, key and input fields). `changeset.IsCancelable`.
+- Dialogs, popovers and fullscreen from component code: methods of `ElementRef` and `Context`, change-set protocol 6 (`changeset.VersionTopLayer`), `changeset.ElementStates`, `oneui.ErrNotSupported` and `ErrInvalidState`, `:modal` and `:popover-open` in the reference document.
+- Audio, video and picture-in-picture from component code: `ElementRef.Media` and `changeset.MediaHost`.
+- The reference document raises `Paste`, `Copy`, `Cut`, `Compose`, `Drag`, `Touch`, `Wheel` and `SelectionChange`.
+- The browser host answers element state and media calls, and lets a canvas drawing package reach a component's `<canvas>` (`Host.CanvasElement`).
+- [docs/running.md](docs/running.md).
 
 ### Changed
 
 - The initial `cursor` of the `ui` package is `auto`: `Computed().Get("cursor")` returns `auto` for an element with none, where it returned `default`. `Tree.Cursor` resolves it and never returns `CursorAuto`: the text beam over a text field, where it returned `CursorDefault`, and the arrow elsewhere.
-- `changeset.MaxVersion` is 5. A sink of your own that checks against it must handle `WindowNode` and `DocumentNode` in listener changes, or compare with `VersionTyped`.
+- `changeset.MaxVersion` is deprecated and keeps its 1.1 value, 4: a backend of your own that compares with it refuses the newer sets. Compare with `VersionTyped`, `VersionGlobal` or `VersionTopLayer`.
+- A change set carries the lowest version that covers it, so sets that 1.1 stamped 3 may now be 1 or 2.
+- These events no longer bubble, as their specifications say: `mouseenter`, `mouseleave`, `pointerenter`, `pointerleave`, `load`, `error`, `toggle`, `resize`, `close`, `cancel`, `beforetoggle`, `command`, `contextlost`, `contextrestored`, `cuechange`, `scrollend`, `selectionchange`, `abort`, `canplay`, `canplaythrough`, `durationchange`, `emptied`, `ended`, `loadeddata`, `loadedmetadata`, `loadstart`, `pause`, `play`, `playing`, `progress`, `ratechange`, `seeked`, `seeking`, `stalled`, `suspend`, `timeupdate`, `volumechange` and `waiting` (and `readystatechange` on the document). A parent that listened for one of them no longer hears its children's: listen on the element itself, or for the bubbling `mouseover` and `mouseout` in place of `mouseenter` and `mouseleave`, and `pointerover` and `pointerout` in place of `pointerenter` and `pointerleave`. In a browser they did not bubble in 1.1 either; the hosts now agree.
+- The reference document's `Input` raises `beforeinput` first and changes nothing when a handler prevents it.
+- A page's own copy of `oneui-browser.js` must be the one of this release; an older one is refused with `browser.ErrScript`.
 - A line at the top of a template that is an `@word` directive of another template language, which was shown as text, is now the error `OUI0085`. Write `&#64;` for a literal `@`.
 - `cursor` in a component stylesheet is checked: an identifier that is neither a CSS UI 4 keyword, `hand` nor a vendor keyword (one starting with `-`) is now `OUI0102`.
 - The error for a duplicate `each` key names the two rows and the key. It still wraps `oneui.ErrDuplicateKey`, and the list keeps the rows it showed.
@@ -24,11 +34,13 @@
 
 ### Fixed
 
+- Removing the focused element raises `blur` and `focusout` at it.
 - A named string, bool or number value in text, an attribute or a two-way binding, and a two-way binding to an integer type other than `int`, generated Go that did not compile.
 - A two-way binding to an unsigned value shows and reads the whole range of its type.
 
 ### Performance
 
+- A keyed list costs what changed: rows are matched from both ends, and a state change walks no row whose bindings do not read it.
 - An update no longer copies the list of nested scopes, so a long list with `Same` or plain items updates one row without allocating per update.
 - A `ui` tree that did not change style or structure lays out without allocating, and `Frame` allocates a handful of times instead of several times per element.
 

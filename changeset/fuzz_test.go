@@ -12,6 +12,9 @@ func seedCorpus(f *testing.F) {
 	f.Add(global.AppendJSON(nil))
 	f.Add(sample().AppendBinary(nil))
 	f.Add(sample().AppendJSON(nil))
+	layer := ChangeSet{Version: VersionTopLayer, Sequence: 1, Changes: []Change{NewCloseDialogValue(2, ""), NewCloseDialog(2), NewForcePopover(3, true), NewExitFullscreen()}}
+	f.Add(layer.AppendBinary(nil))
+	f.Add(layer.AppendJSON(nil))
 	f.Add([]byte{3, 1, 0})
 	f.Add([]byte(`{"version":3,"sequence":1,"changes":[{"kind":"Focus","node":2}]}`))
 	f.Add([]byte(`{"version":9}`))

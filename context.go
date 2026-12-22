@@ -3,7 +3,6 @@ package oneui
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"time"
 
@@ -178,11 +177,12 @@ type Context struct {
 	// subtree still hears that it lost focus. leaving are the handlers removed
 	// from live nodes since the last send, departed those of removed nodes not
 	// yet sent, releasing those of the sets applied and not yet released.
-	leaving   []Listener
-	departed  map[NodeID][]listener
-	releasing []map[NodeID][]listener
-	need      int   // the highest version a pending change needs
-	proxyErr  error // the first proxy failure of the commit that is running
+	leaving    []Listener
+	departed   map[NodeID][]listener
+	releasing  []map[NodeID][]listener
+	delivering int   // flushes delivering the events of a set
+	need       int   // the highest version a pending change needs
+	proxyErr   error // the first proxy failure of the commit that is running
 }
 
 type inboxEvent struct {
@@ -685,13 +685,16 @@ func (c *Context) flush() {
 		inbox := c.inbox
 		c.inbox = nil
 		c.flushing = false
-		releasing := len(c.releasing)
+		c.delivering++
 		for _, e := range inbox {
 			c.Dispatch(e.node, e.ev)
 		}
-		// Handlers the dispatch removed were kept for it; those of sets it
-		// caused wait for their own events.
-		c.releasing = slices.Delete(c.releasing, 0, min(releasing, len(c.releasing)))
+		// A handler run here may commit, which flushes again inside this
+		// loop: the listeners of removed nodes go when the outermost
+		// delivery ends.
+		if c.delivering--; c.delivering == 0 {
+			c.releasing = nil
+		}
 		c.flushing = true
 		if len(c.dirty) == 0 && len(c.pending) == 0 && len(c.after) == 0 && len(c.inbox) == 0 {
 			return
