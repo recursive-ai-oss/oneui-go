@@ -1,8 +1,9 @@
 package ui
 
 import (
+	"cmp"
 	"math"
-	"sort"
+	"slices"
 )
 
 // Layout implements the flex subset the retained tree supports: one
@@ -109,12 +110,13 @@ func (e *Element) positioned() PositionMode { return PositionMode(e.computed.enu
 func (t *Tree) contentSize(e *Element, cw, ch float64) (float64, float64) {
 	switch {
 	case e.kind == "Label":
-		st := t.textStyle(e)
+		st := &t.measuring
+		*st = t.textStyle(e)
 		maxw := math.Inf(1)
 		if cw >= 0 {
 			maxw = cw
 		}
-		sz := t.measurer.Measure(e.text, &st, maxw)
+		sz := t.measurer.Measure(e.text, st, maxw)
 		return sz.Width, sz.Height
 	case e.kind == "Image" || e.kind == "PixelImage":
 		return e.imgW, e.imgH
@@ -156,6 +158,31 @@ type fline struct {
 	crossPos float64
 }
 
+// flexScratch is the working memory of one flexLayout call. A layout nests, so the tree keeps a
+// free list of them.
+type flexScratch struct {
+	slab     []fitem
+	items    []*fitem
+	lineSlab []fline
+	lines    []*fline
+	viol     []float64
+}
+
+func (t *Tree) takeFlex() *flexScratch {
+	if n := len(t.flexFree); n > 0 {
+		s := t.flexFree[n-1]
+		t.flexFree = t.flexFree[:n-1]
+		return s
+	}
+	return &flexScratch{}
+}
+
+// putFlex returns s, letting go of the elements it points at.
+func (t *Tree) putFlex(s *flexScratch) {
+	clear(s.slab)
+	t.flexFree = append(t.flexFree, s)
+}
+
 // flexLayout lays out the children of e inside a content box of cw by ch
 // (indefinite for an axis whose size follows the content) and returns the
 // content-box size used. With apply it also stores each child's bounds and
@@ -176,15 +203,25 @@ func (t *Tree) flexLayout(e *Element, cw, ch float64, apply bool) (float64, floa
 	}
 	ref := cw // percentages of margins and padding resolve against the width
 
-	var items []*fitem
+	scratch := t.takeFlex()
+	defer t.putFlex(scratch)
+	// Sized up front: items and lines are pointed at, so the slabs must not move.
+	if n := len(e.children); cap(scratch.slab) < n {
+		scratch.slab, scratch.lineSlab = make([]fitem, 0, n), make([]fline, 0, n+1)
+	} else if cap(scratch.lineSlab) == 0 {
+		scratch.lineSlab = make([]fline, 0, 1)
+	}
+	slab, items := scratch.slab[:0], scratch.items[:0]
 	for _, c := range e.children {
 		if !c.inFlow() || c.positioned() != PositionRelative {
 			continue
 		}
-		items = append(items, &fitem{e: c})
+		slab = append(slab, fitem{e: c})
+		items = append(items, &slab[len(slab)-1])
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		return items[i].e.computed.float(pOrder) < items[j].e.computed.float(pOrder)
+	scratch.slab, scratch.items = slab, items
+	slices.SortStableFunc(items, func(a, b *fitem) int {
+		return cmp.Compare(a.e.computed.float(pOrder), b.e.computed.float(pOrder))
 	})
 	alignItems := Align(cs.enum(pAlignItems))
 	alignOf := func(it *fitem) Align {
@@ -244,21 +281,26 @@ func (t *Tree) flexLayout(e *Element, cw, ch float64, apply bool) (float64, floa
 	}
 
 	// split into lines
-	var lines []*fline
-	cur := &fline{}
-	lines = append(lines, cur)
-	for _, it := range items {
+	// A line is a run of consecutive items: items[from:i].
+	lineSlab := append(scratch.lineSlab[:0], fline{})
+	cur := &lineSlab[0]
+	lines := append(scratch.lines[:0], cur)
+	from := 0
+	for i, it := range items {
 		outer := it.hyp + it.in.margin(row)
 		if wrap != WrapNone && mainSize >= 0 && len(cur.items) > 0 && cur.mainUsed+gapMain+outer > mainSize+1e-9 {
-			cur = &fline{}
+			lineSlab = append(lineSlab, fline{})
+			cur = &lineSlab[len(lineSlab)-1]
 			lines = append(lines, cur)
+			from = i
 		}
 		if len(cur.items) > 0 {
 			cur.mainUsed += gapMain
 		}
-		cur.items = append(cur.items, it)
+		cur.items = items[from : i+1]
 		cur.mainUsed += outer
 	}
+	scratch.lines = lines
 
 	// resolve flexible lengths per line (CSS Flexbox 9.7)
 	for _, ln := range lines {
@@ -316,7 +358,9 @@ func (t *Tree) flexLayout(e *Element, cw, ch float64, apply bool) (float64, floa
 				rem = free0 * factor
 			}
 			var total float64
-			viol := make([]float64, len(ln.items))
+			scratch.viol = slices.Grow(scratch.viol[:0], len(ln.items))
+			viol := scratch.viol[:len(ln.items)]
+			clear(viol)
 			for i, it := range ln.items {
 				if it.frozen {
 					continue
@@ -565,9 +609,10 @@ func (e *Element) layoutContent(t *Tree) {
 	e.intrinsicW, e.intrinsicH = 0, 0
 	switch e.kind {
 	case "Label":
-		st := t.textStyle(e)
-		e.textLines = t.measurer.Layout(e.text, &st, cw, e.textLines[:0])
-		sz := t.measurer.Measure(e.text, &st, math.Inf(1))
+		st := &t.measuring
+		*st = t.textStyle(e)
+		e.textLines = t.measurer.Layout(e.text, st, cw, e.textLines[:0])
+		sz := t.measurer.Measure(e.text, st, math.Inf(1))
 		e.intrinsicW, e.intrinsicH = sz.Width, sz.Height
 	case "Image", "PixelImage":
 		e.intrinsicW, e.intrinsicH = e.imgW, e.imgH

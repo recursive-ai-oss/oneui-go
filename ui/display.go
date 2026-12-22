@@ -70,12 +70,15 @@ type DisplayList struct {
 // Frame updates the tree and returns its display list.
 func (t *Tree) Frame() *DisplayList {
 	t.Update()
-	dl := &DisplayList{Width: t.width, Height: t.height, Scale: t.scale}
-	t.paint(dl, t.root)
+	dl := &DisplayList{Width: t.width, Height: t.height, Scale: t.scale,
+		Commands: make([]DrawCommand, 0, t.commands), TextRuns: make([]TextRun, 0, t.textRuns)}
+	lines := make([]TextLine, 0, t.textLines) // one array for the lines of every run
+	t.paint(dl, t.root, &lines)
+	t.commands, t.textRuns, t.textLines = len(dl.Commands), len(dl.TextRuns), len(lines)
 	return dl
 }
 
-func (t *Tree) paint(dl *DisplayList, e *Element) {
+func (t *Tree) paint(dl *DisplayList, e *Element, lines *[]TextLine) {
 	if !e.inFlow() {
 		return
 	}
@@ -95,14 +98,14 @@ func (t *Tree) paint(dl *DisplayList, e *Element) {
 	}
 	visible := VisibilityMode(cs.enum(pVisibility)) == VisibilityVisible
 	if visible {
-		t.paintSelf(dl, e, push)
+		t.paintSelf(dl, e, lines, push)
 	}
 	clips := OverflowMode(cs.enum(pOverflowX)).clips() || OverflowMode(cs.enum(pOverflowY)).clips()
 	if clips {
 		push(DrawCommand{Kind: DrawPushClip, Bounds: b})
 	}
 	for _, c := range sortedByZ(e.children) {
-		t.paint(dl, c)
+		t.paint(dl, c, lines)
 	}
 	if clips {
 		push(DrawCommand{Kind: DrawPopClip, Bounds: b})
@@ -122,7 +125,7 @@ func (t *Tree) paint(dl *DisplayList, e *Element) {
 	}
 }
 
-func (t *Tree) paintSelf(dl *DisplayList, e *Element, push func(DrawCommand)) {
+func (t *Tree) paintSelf(dl *DisplayList, e *Element, lines *[]TextLine, push func(DrawCommand)) {
 	cs := e.computed
 	b := e.abs
 	if sc := cs.color(pShadowColor); sc.A > 0 {
@@ -157,7 +160,13 @@ func (t *Tree) paintSelf(dl *DisplayList, e *Element, push func(DrawCommand)) {
 		if e.text != "" {
 			st := t.textStyle(e)
 			cb := Rect{b.X + in.b[3] + in.p[3], b.Y + in.b[0] + in.p[0], max(0, b.W-in.pb(true)), max(0, b.H-in.pb(false))}
-			dl.TextRuns = append(dl.TextRuns, TextRun{Text: e.text, Style: st, Lines: append([]TextLine(nil), e.textLines...), LineCount: len(e.textLines)})
+			from := len(*lines)
+			*lines = append(*lines, e.textLines...)
+			var own []TextLine // nil for no lines, and capped so an append cannot reach the next run
+			if n := len(*lines); n > from {
+				own = (*lines)[from:n:n]
+			}
+			dl.TextRuns = append(dl.TextRuns, TextRun{Text: e.text, Style: st, Lines: own, LineCount: len(e.textLines)})
 			push(DrawCommand{Kind: DrawText, Bounds: cb, Color: cs.color(pColor), TextRun: len(dl.TextRuns) - 1})
 		}
 	}

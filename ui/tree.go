@@ -1,8 +1,9 @@
 package ui
 
 import (
+	"maps"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -70,6 +71,15 @@ type Tree struct {
 	pendingFocus                        *Element
 	cursor                              CursorShape
 	values                              map[any]any
+
+	// Scratch kept between updates so that a frame allocates little: the style being measured,
+	// the cascade's matches and one flex layout buffer per level of nesting in use.
+	measuring TextStyle
+	matched   []matchedRule
+	applied   []*Style
+	flexFree  []*flexScratch
+	// Sizes of the last frame, to size the next one's lists.
+	commands, textRuns, textLines int
 
 	// Tweens drives animations tied to this tree; [Tree.Advance] steps it.
 	Tweens *TweenSet
@@ -260,41 +270,27 @@ func (e *Element) syncBindings() {
 }
 
 func (t *Tree) cascadeAll() {
-	var rules []rule
-	order := 0
-	for _, sh := range t.sheets {
-		for i := range sh.rules {
-			rules = append(rules, rule{sh.rules[i].spec, order, &sh.rules[i].style})
-			order++
-		}
-	}
-	_ = rules
 	t.cascade(t.root, nil, nil)
 }
 
+type matchedRule struct {
+	spec int
+	st   *Style
+}
+
 func (t *Tree) cascade(e *Element, parent *ComputedStyle, tokens map[string]StyleValue) {
-	var styles []*Style
-	type matched struct {
-		spec, order int
-		st          *Style
-	}
-	var ms []matched
-	order := 0
+	ms := t.matched[:0]
 	for _, sh := range t.sheets {
 		for i := range sh.rules {
 			r := &sh.rules[i]
 			if r.sel.matches(e) {
-				ms = append(ms, matched{r.spec, order, &r.style})
+				ms = append(ms, matchedRule{r.spec, &r.style})
 			}
-			order++
 		}
 	}
-	sort.SliceStable(ms, func(i, j int) bool {
-		if ms[i].spec != ms[j].spec {
-			return ms[i].spec < ms[j].spec
-		}
-		return ms[i].order < ms[j].order
-	})
+	// Matches are in sheet order, which a stable sort by specificity keeps among equals.
+	slices.SortStableFunc(ms, func(a, b matchedRule) int { return a.spec - b.spec })
+	styles := t.applied[:0]
 	for _, m := range ms {
 		styles = append(styles, m.st)
 	}
@@ -304,7 +300,11 @@ func (t *Tree) cascade(e *Element, parent *ComputedStyle, tokens map[string]Styl
 		f(b)
 		styles = append(styles, b)
 	}
-	c := initialComputed()
+	t.matched, t.applied = ms, styles // done with both before the children reuse them
+	var c ComputedStyle
+	for i := range props {
+		c.v[i] = props[i].init
+	}
 	if parent != nil {
 		for i := range props {
 			if props[i].inherited {
@@ -360,9 +360,14 @@ func (t *Tree) cascade(e *Element, parent *ComputedStyle, tokens map[string]Styl
 			}
 		}
 	}
-	e.computed = c
+	// An element whose style did not change keeps its ComputedStyle, so an update of a still tree
+	// allocates none.
+	if old := e.computed; old == nil || old.v != c.v || !maps.Equal(old.tokens, c.tokens) {
+		n := c
+		e.computed = &n
+	}
 	for _, ch := range e.children {
-		t.cascade(ch, c, c.tokens)
+		t.cascade(ch, e.computed, e.computed.tokens)
 	}
 }
 

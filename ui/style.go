@@ -458,6 +458,7 @@ func (c *ComputedStyle) float(p propID) float64 { return c.v[p].num }
 func (c *ComputedStyle) enum(p propID) int      { return int(c.v[p].num) }
 func (c *ComputedStyle) color(p propID) Color   { return c.v[p].col }
 
+// initialComputed is the computed style of an element with no declarations.
 func initialComputed() *ComputedStyle {
 	c := &ComputedStyle{}
 	for i := range props {

@@ -236,6 +236,7 @@ func (*Elem) isItem()      {}
 func (*If) isItem()        {}
 func (*Each) isItem()      {}
 func (*Child) isItem()     {}
+func (*Global) isItem()    {}
 func (*Slot) isItem()      {}
 
 // ParseStaticStyle splits the text of a static style attribute into property and value pairs, in order.

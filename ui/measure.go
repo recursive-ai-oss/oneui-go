@@ -34,7 +34,8 @@ type TextLine struct {
 
 // TextMeasurer sizes text for layout. A tree takes one so that layout is
 // independent of any font engine: the engine host supplies real shaping, and
-// [MonospaceMeasurer] is the deterministic stand-in used by tests.
+// [MonospaceMeasurer] is the deterministic stand-in used by tests. The st a
+// method is given is valid only during the call: copy what has to be kept.
 type TextMeasurer interface {
 	// Measure returns the size of text wrapped to maxWidth (+Inf for no wrap).
 	Measure(text string, st *TextStyle, maxWidth float64) TextSize
@@ -62,7 +63,8 @@ func (MonospaceMeasurer) lineHeight(st *TextStyle) float64 {
 
 // Measure implements [TextMeasurer].
 func (m MonospaceMeasurer) Measure(text string, st *TextStyle, maxWidth float64) TextSize {
-	lines := m.Layout(text, st, maxWidth, nil)
+	var buf [4]TextLine
+	lines := m.Layout(text, st, maxWidth, buf[:0])
 	var w float64
 	for _, l := range lines {
 		w = math.Max(w, l.Width)
@@ -81,7 +83,8 @@ func (m MonospaceMeasurer) Layout(text string, st *TextStyle, maxWidth float64, 
 		lines = append(lines, TextLine{Start: start, Length: end - start, Width: m.advance(st, utf8.RuneCountInString(text[start:end])), Y: float64(len(lines)) * lh, Height: lh})
 	}
 	wrap := st.WhiteSpace == WhiteSpaceNormal && !math.IsInf(maxWidth, 1)
-	paras := []int{0}
+	var first [4]int
+	paras := append(first[:0], 0)
 	if st.WhiteSpace == WhiteSpacePre {
 		for i := 0; i < len(text); i++ {
 			if text[i] == '\n' {
