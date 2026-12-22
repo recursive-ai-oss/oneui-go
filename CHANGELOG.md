@@ -25,7 +25,7 @@
 - The initial `cursor` of the `ui` package is `auto`: `Computed().Get("cursor")` returns `auto` for an element with none, where it returned `default`. `Tree.Cursor` resolves it and never returns `CursorAuto`: the text beam over a text field, where it returned `CursorDefault`, and the arrow elsewhere.
 - `changeset.MaxVersion` is 5. A sink of your own that checks against it must handle `WindowNode` and `DocumentNode` in listener changes, or compare with `VersionTyped`.
 - Checks that would reject a template 1.1 accepted are warnings, and errors with `-strict`: a CSS value that does not fit its property (an unknown `cursor` among them), a pseudo-class, pseudo-element or `&` where nothing would apply it, a property a pseudo-element does not take, an `@word` line at the top of a template that would show as text (`OUI0085`; write `&#64;` for a literal `@`), and a canvas size the browser ignores.
-- An `.html` file with no component of its name, which stopped the build with `OUI0001`, is no longer a diagnostic, so a plain HTML file can sit in the package. `oneui generate` prints a note for one named like a component, in case the name is misspelt.
+- An `.html` file with no component of its name, which stopped the build with `OUI0001`, is no longer a diagnostic, so a plain HTML file can sit in the package. `oneui generate` prints a note for one named like a component, in case the name is misspelt; `-strict-templates` (`gen.Input.StrictTemplates`) makes it `OUI0001` again.
 - The error for a duplicate `each` key names the two rows and the key. It still wraps `oneui.ErrDuplicateKey`, and the list keeps the rows it showed.
 - A `ui.TextMeasurer` must not keep the `*TextStyle` it is given after the call returns.
 

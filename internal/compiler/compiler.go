@@ -64,6 +64,8 @@ type Input struct {
 	RuntimeImport string
 	// Strict makes errors of the warnings added for templates that already built.
 	Strict bool
+	// StrictTemplates reports an .html file with no component (OUI0001).
+	StrictTemplates bool
 }
 
 // Result is the outcome of Generate.
@@ -265,7 +267,7 @@ func analyze(in Input) (*generator, []*Component, error) {
 	return g, main, nil
 }
 
-// loadTemplates matches templates to component structs, reports OUI0002 and OUI0003, parses the
+// loadTemplates matches templates to component structs, reports OUI0001 to OUI0003, parses the
 // templates and records slot names. report is true for the package being generated.
 func (g *generator) loadTemplates(p *Package, report bool) []*Component {
 	var names []string
@@ -315,6 +317,9 @@ func (g *generator) loadTemplates(p *Package, report bool) []*Component {
 			continue
 		case !declared:
 			// Not a template: a plain HTML file may sit in the package.
+			if g.in.StrictTemplates {
+				shapeDiag("OUI0001", fmt.Sprintf("%s.html has no component: declare `type %s struct { oneui.Base }`", name, name), false)
+			}
 			continue
 		case sh.generic || !sh.isStruct || !sh.embedsComp:
 			shapeDiag("OUI0003", fmt.Sprintf("%s must be a non-generic struct type that embeds oneui.Base", name), true)

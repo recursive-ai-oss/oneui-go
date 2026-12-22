@@ -90,6 +90,8 @@ Newer releases check more than older ones. So that upgrading does not break a bu
 //go:generate go run recursiveai.org/go/oneui/cmd/oneui generate -strict
 ```
 
+An `.html` file with no component of its name is not a template. `oneui generate -strict-templates` reports it as `OUI0001` instead, to catch a misspelt name.
+
 ## Window and document
 
 `<window on:keydown="Shortcut" />` and `<document on:visibilitychange="{Hidden = e.Hidden}" />` listen wherever focus is. They create no node, and inside `<template if>` they listen only while the block shows.
