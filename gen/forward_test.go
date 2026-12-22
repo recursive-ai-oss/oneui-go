@@ -23,6 +23,7 @@ func (c *Comp) Do() {}
 type Button struct {
 	oneui.Base
 	Label string ` + "`oneui:\"param\"`" + `
+	Title string ` + "`oneui:\"param\"`" + `
 	Look  Kind   ` + "`oneui:\"param\"`" + `
 }
 
@@ -46,7 +47,7 @@ func TestElementDiagnostics(t *testing.T) {
 		{"marker in each", `<template each="{Items}" item="x" key="{x}"><p forward-attrs></p></template>`, "", "OUI0088 1:48"},
 		{"marker in if in each", `<template each="{Items}" item="x" key="{x}"><template if="{x > 0}"><p forward-attrs></p></template></template>`, "", "OUI0088 1:71"},
 		{"marker in if", `<template if="{N > 0}"><p forward-attrs></p></template>`, "", ""},
-		{"parameter in the wrong case", `<Button look="a" />`, "", "OUI0089 1:9"},
+		{"parameter in the wrong case", `<Button title="a" />`, "", "OUI0089 1:9"},
 		{"escaped at sign", `<p>&#64;everyone</p>`, "", ""},
 		{"vendor cursor", `<p></p>`, `p { cursor: -webkit-grab; cursor: grab; }`, ""},
 		{"marker on a custom element", `<x-a forward-attrs></x-a>`, "", "OUI0088 1:6"},
