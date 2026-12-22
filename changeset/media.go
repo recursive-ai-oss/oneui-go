@@ -35,6 +35,24 @@ type MediaCommand struct {
 // ranges, in seconds.
 type TimeRange struct{ Start, End float64 }
 
+// MediaError is why a media element failed, the code of its error attribute
+// (HTML, MediaError).
+type MediaError uint8
+
+// The codes.
+const (
+	MediaErrorNone MediaError = iota
+	MediaErrorAborted
+	MediaErrorNetwork
+	MediaErrorDecode
+	MediaErrorSrcNotSupported
+)
+
+// String returns the code's name, for example "Decode".
+func (e MediaError) String() string {
+	return enumName([]string{"None", "Aborted", "Network", "Decode", "SrcNotSupported"}, "MediaError", uint8(e))
+}
+
 // MediaState is what an audio or video element says of itself.
 type MediaState struct {
 	CurrentTime             float64
@@ -51,6 +69,7 @@ type MediaState struct {
 	DisablePictureInPicture bool
 	Fullscreen              bool
 	NetworkState            int // 0 empty, 1 idle, 2 loading, 3 no source
+	Error                   MediaError
 	CurrentSrc              string
 	Buffered                []TimeRange
 	Seekable                []TimeRange

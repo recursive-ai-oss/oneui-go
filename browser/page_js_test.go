@@ -236,6 +236,9 @@ func TestEventPayloads(t *testing.T) {
 	out := g.Get("DataTransfer").New()
 	raise("ClipboardEvent", "copy", map[string]any{"clipboardData": out})
 	drag := g.Get("DataTransfer").New()
+	// Chrome ignores a write to effectAllowed on a DataTransfer a script made,
+	// so the test gives this one a property that takes it.
+	g.Get("Object").Call("defineProperty", drag, "effectAllowed", map[string]any{"writable": true, "value": "uninitialized"})
 	raise("DragEvent", "dragstart", map[string]any{"dataTransfer": drag})
 
 	if e := got["pointerdown"]; e.PointerType != "pen" || e.PointerID != 7 || e.Pressure != 0.25 || !e.IsPrimary || e.ClientX != 3 || e.Modifiers != changeset.ModShift {

@@ -14,6 +14,9 @@ var ErrNoMedia = fmt.Errorf("%w: no media element here", ErrInvalidOperation)
 // does, when it implements [changeset.MediaHost].
 func WithMediaHost(h changeset.MediaHost) Option { return func(c *Context) { c.media = h } }
 
+// SetMediaHost replaces what drives audio and video elements; nil means none.
+func (c *Context) SetMediaHost(h changeset.MediaHost) { c.media = h }
+
 // MediaElement drives the audio or video element of an [ElementRef]. Every
 // method commits pending changes first, so the element exists, and so none may
 // be called while the component is building or updating.

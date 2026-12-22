@@ -469,7 +469,7 @@
         paused: n.paused, ended: n.ended, muted: n.muted, loop: n.loop, pitch: n.preservesPitch !== false,
         pip: this.doc.pictureInPictureElement === n || (this.shadow && this.shadow.pictureInPictureElement === n) || false,
         noPip: !!n.disablePictureInPicture, fullscreen: (this.shadow || this.doc).fullscreenElement === n,
-        network: n.networkState, src: n.currentSrc, buffered: ranges(n.buffered), seekable: ranges(n.seekable), played: ranges(n.played),
+        network: n.networkState, error: n.error ? n.error.code : 0, src: n.currentSrc, buffered: ranges(n.buffered), seekable: ranges(n.seekable), played: ranges(n.played),
       });
     }
 

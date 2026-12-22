@@ -102,15 +102,6 @@ var effects = map[string]changeset.DragEffects{
 	"linkMove": changeset.DragLink | changeset.DragMove, "all": changeset.DragAll, "uninitialized": changeset.DragAll,
 }
 
-func effectName(e changeset.DragEffects) string {
-	for _, n := range []string{"none", "copy", "move", "link", "copyMove", "copyLink", "linkMove", "all"} {
-		if effects[n] == e {
-			return n
-		}
-	}
-	return ""
-}
-
 func touchPoints(m []touchMessage) ([]changeset.TouchPoint, error) {
 	if len(m) > maxItems {
 		return nil, fmt.Errorf("%w: %d touch points", ErrBadEvent, len(m))
@@ -213,6 +204,7 @@ func decodeMediaState(data []byte) (s changeset.MediaState, ok bool) {
 		Pip, NoPip, Fullscreen                    bool
 		Network                                   int
 		Src                                       string
+		Error                                     uint8
 		Buffered, Seekable, Played                [][2]*float64
 	}
 	if json.Unmarshal(data, &m) != nil || len(m.Buffered) > maxItems || len(m.Seekable) > maxItems || len(m.Played) > maxItems {
@@ -234,7 +226,7 @@ func decodeMediaState(data []byte) (s changeset.MediaState, ok bool) {
 		CurrentTime: num(m.Time), Duration: num(m.Duration), Volume: num(m.Volume), PlaybackRate: num(m.Rate),
 		DefaultPlaybackRate: num(m.DefaultRate), Paused: m.Paused, Ended: m.Ended, Muted: m.Muted, Loop: m.Loop,
 		PreservesPitch: m.Pitch, PictureInPicture: m.Pip, DisablePictureInPicture: m.NoPip, Fullscreen: m.Fullscreen,
-		NetworkState: m.Network, CurrentSrc: m.Src, Buffered: ranges(m.Buffered), Seekable: ranges(m.Seekable),
+		NetworkState: m.Network, Error: changeset.MediaError(m.Error), CurrentSrc: m.Src, Buffered: ranges(m.Buffered), Seekable: ranges(m.Seekable),
 		Played: ranges(m.Played),
 	}, true
 }

@@ -185,3 +185,13 @@ func blobBytes(blob js.Value) ([]byte, error) {
 	r := <-done
 	return r.data, r.err
 }
+
+// effectName is the name of a set of drag effects.
+func effectName(e changeset.DragEffects) string {
+	for _, n := range []string{"none", "copy", "move", "link", "copyMove", "copyLink", "linkMove", "all"} {
+		if effects[n] == e {
+			return n
+		}
+	}
+	return ""
+}

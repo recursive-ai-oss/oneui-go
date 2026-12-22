@@ -14,7 +14,7 @@
 - For generated code: `rt.ClassSet`, `rt.ParseInt`, `rt.ParseUint`, `rt.ListenValue`, `rt.ListenChecked`, `rt.ForwardSlot`, `rt.ForwardStyle`, `rt.ForwardAttr`, `Scope.Classes`, `Scope.OnClasses`, `Scope.Forward`, `Scope.Forwards`, `Scope.ForwardsAttr`, `rt.Target`, `HTML.NewTarget`, `HTML.Forward` and `HTML.Target`.
 - Events: `beforeinput`, the composition, clipboard, drag, touch, pointer, selection, media and other events of the HTML Standard's event index, with their data on `oneui.Event` (`changeset.DataTransfer`, `TouchLists`, pointer, wheel, key and input fields). `changeset.IsCancelable`.
 - Dialogs, popovers and fullscreen from component code: methods of `ElementRef` and `Context`, change-set protocol 6 (`changeset.VersionTopLayer`), `changeset.ElementStates`, `oneui.ErrNotSupported` and `ErrInvalidState`, `:modal` and `:popover-open` in the reference document.
-- Audio, video and picture-in-picture from component code: `ElementRef.Media` and `changeset.MediaHost`.
+- Audio, video and picture-in-picture from component code: `ElementRef.Media`, `changeset.MediaHost` and `Context.SetMediaHost`.
 - The reference document raises `Paste`, `Copy`, `Cut`, `Compose`, `Drag`, `Touch`, `Wheel` and `SelectionChange`.
 - The browser host answers element state and media calls, and lets a canvas drawing package reach a component's `<canvas>` (`Host.CanvasElement`).
 - [docs/running.md](docs/running.md).
