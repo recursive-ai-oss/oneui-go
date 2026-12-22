@@ -1,5 +1,7 @@
 package changeset
 
+import "recursiveai.org/go/oneui/internal/domevents"
+
 // Modifiers is a bit set of the keyboard modifiers held during an event.
 type Modifiers uint8
 
@@ -15,12 +17,14 @@ const (
 // a field irrelevant to the event's Type is zero. Handlers receive a pointer
 // and may call [Event.StopPropagation] and [Event.PreventDefault].
 //
-// The payload by type: mouse events (click, mousedown, mouseup, mousemove,
-// dblclick, contextmenu) use ClientX, ClientY, Button, Buttons, and wheel
-// events DeltaX and DeltaY; keyboard
-// events (keydown, keyup) use Key, Code, Repeat; input and change use Value
-// and Checked; focus, blur, focusin and focusout use RelatedTarget. Modifiers
-// applies to mouse and keyboard events.
+// The payload by type: mouse, pointer, wheel and drag events use ClientX to
+// ScreenY, Button, Buttons, Detail and RelatedTarget; pointer events add
+// PointerID to AzimuthAngle; wheel events DeltaX to DeltaMode; keyboard events
+// Key, Code, Repeat, IsComposing and Location; input and beforeinput InputType,
+// Data, IsComposing, DataTransfer and, on a form control, Value and Checked;
+// composition events Data; clipboard and drag events DataTransfer; touch events
+// TouchLists; focus events RelatedTarget. Modifiers applies to mouse, pointer,
+// wheel, drag, keyboard and touch events.
 type Event struct {
 	Type          string
 	Target        NodeID // the node the event was raised at
@@ -42,22 +46,55 @@ type Event struct {
 	InnerHeight   float64 // resize on the window: the viewport's height, CSS px
 	Hidden        bool    // visibilitychange: the page is hidden
 
+	Detail           int // click count
+	PageX, PageY     float64
+	OffsetX, OffsetY float64
+	ScreenX, ScreenY float64
+
+	// Pointer events (Pointer Events 3). A pointer event that arrives with an
+	// empty PointerType is taken to be the mouse's.
+	PointerID          int    // the mouse is 1
+	PointerType        string // "mouse", "pen" or "touch"
+	IsPrimary          bool
+	Width, Height      float64 // the contact geometry, CSS px
+	Pressure           float64 // 0 to 1
+	TangentialPressure float64 // -1 to 1
+	TiltX, TiltY       float64 // degrees
+	Twist              float64 // degrees
+	AltitudeAngle      float64 // radians
+	AzimuthAngle       float64 // radians
+
+	DeltaZ    float64 // wheel events
+	DeltaMode DeltaMode
+
+	IsComposing bool        // keyboard and input events: an IME composition is open
+	Location    KeyLocation // keyboard events
+
+	InputType    string        // beforeinput and input, for example "insertText"
+	Data         string        // the text of an input or composition event
+	DataTransfer *DataTransfer // clipboard, drag, and rich input events
+	TouchLists   *TouchLists   // touch events
+
 	stopped   bool
 	prevented bool
 }
 
-// Bubbles reports whether events of this type bubble, per the UI Events
-// specification: focus, blur and invalid do not, and neither does scroll on an element
-// (CSSOM View); focusin, focusout and everything else this protocol carries do.
-func (e *Event) Bubbles() bool { return !BubblesNot(e.Type) }
+// Bubbles reports whether events of this type bubble, as the specification
+// that defines the type says; see [BubblesNot].
+func (e *Event) Bubbles() bool { return domevents.Bubbles(e.Type) }
 
-// BubblesNot reports whether DOM event type typ is one that does not bubble
-// (focus, blur, invalid and scroll). It takes the type only, so it answers for
-// an element: a scroll of the document, which does bubble to the window, cannot
-// be told apart.
-func BubblesNot(typ string) bool {
-	return typ == "focus" || typ == "blur" || typ == "invalid" || typ == "scroll"
-}
+// BubblesNot reports whether DOM event type typ is one that does not bubble:
+// focus and blur, the enter and leave events, load, error, scroll, toggle, the
+// media events and others. A type no specification the package knows defines,
+// such as a custom element's own, bubbles. It takes the type only, so it answers
+// for an element: a scroll of the document, which does bubble to the window,
+// cannot be told apart.
+func BubblesNot(typ string) bool { return !domevents.Bubbles(typ) }
+
+// IsCancelable reports whether [Event.PreventDefault] on an event of type typ
+// means anything, so whether a host should honour it. A type no specification
+// the package knows defines is cancelable.
+func IsCancelable(typ string) bool { return domevents.Cancelable(typ) }
 
 // StopPropagation stops the event from reaching listeners on nodes further up
 // its path. Listeners on the current node still run.
