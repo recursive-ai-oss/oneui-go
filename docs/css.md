@@ -6,7 +6,7 @@ A component stylesheet (`Name.css`), a `style` attribute and a `style:` directiv
 
 [css-properties.md](css-properties.md) lists the properties. An unknown one is `OUI0101`, with the closest name. Custom properties (`--x`) take any value.
 
-A value is matched against the property's value definition in the CSS specifications (CSS Values 4 syntax). One that does not match is `OUI0102`, with the definition and, for a misspelt keyword, the nearest one. What is not known at build time passes: values with `var()`, `env()`, `attr()` or another substitution function, bound values, vendor keywords, and the arguments of math and color functions.
+A value is matched against the property's value definition in the CSS specifications (CSS Values 4 syntax). One that does not match is `OUI0102`, with the definition and, for a misspelt keyword, the nearest one. Most of these are warnings, and errors with `oneui generate -strict`. Always an error: an empty value, unbalanced parentheses or quotes, and an unknown keyword of a property such as `flex-direction` or `box-sizing`, whose keywords earlier versions already checked. What is not known at build time passes: values with `var()`, `env()`, `attr()` or another substitution function, bound values, vendor keywords, and the arguments of math and color functions.
 
 ## Selectors
 

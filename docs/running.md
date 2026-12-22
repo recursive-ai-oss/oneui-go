@@ -38,7 +38,7 @@ An `ElementRef` has `ShowModal`, `Show`, `Close`, `CloseValue`, `ReturnValue`, `
 
 ## Canvas
 
-This module has no drawing calls. To draw on a component's `<canvas>`, use the canvas package of [oneapp](https://recursiveai.org/go/oneapp), whose `canvas.Of(ctx, ref)` returns the element's context in a native window, in its browser host and in the browser host of this module.
+This module has no drawing calls. To draw on a component's `<canvas>`, use a package that draws on the element. In the browser host of this module that can be your own code, with `syscall/js` and the element's 2D context.
 
 ## Backends of your own
 
