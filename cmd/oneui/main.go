@@ -76,7 +76,7 @@ const generatedMark = gen.GeneratedMark
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "generate" {
-		fmt.Fprintln(stderr, "usage: oneui generate [-dir DIR] [-use IMPORT[=DIR]]...")
+		fmt.Fprintln(stderr, "usage: oneui generate [-strict] [-dir DIR] [-use IMPORT[=DIR]]...")
 		return 2
 	}
 	fl := flag.NewFlagSet("generate", flag.ContinueOnError)
@@ -84,6 +84,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	dir := fl.String("dir", ".", "directory of the package to generate")
 	var uses useFlags
 	fl.Var(&uses, "use", "import path (and optionally =directory) of a package whose components templates may use; repeatable")
+	strict := fl.Bool("strict", false, "fail on the warnings for constructs that earlier versions accepted")
 	runtime := fl.String("runtime", "", "import path of the runtime the generated code calls (default recursiveai.org/go/oneui)")
 	if err := fl.Parse(args[1:]); err != nil {
 		return 2
@@ -94,7 +95,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	root, modPath := findModule(abs)
-	in := gen.Input{Files: map[string]string{}, RuntimeImport: *runtime}
+	in := gen.Input{Files: map[string]string{}, RuntimeImport: *runtime, Strict: *strict}
 	if root != "" {
 		rel, _ := filepath.Rel(root, abs)
 		in.ImportPath = joinImport(modPath, filepath.ToSlash(rel))

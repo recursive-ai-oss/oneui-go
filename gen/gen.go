@@ -110,6 +110,11 @@ type Input struct {
 	// RuntimeImport is the import path of the module the generated code
 	// imports. The default is "recursiveai.org/go/oneui".
 	RuntimeImport string
+	// Strict makes errors of the warnings for constructs that earlier versions
+	// accepted: CSS values and pseudo-element rules that would not apply, sizes
+	// a canvas ignores, stray template directives and .html files without a
+	// component. The default is false: they are reported in Result.Warnings.
+	Strict bool
 }
 
 // Result is the outcome of Generate.
@@ -163,7 +168,7 @@ func Generate(in Input) (*Result, error) {
 }
 
 func toCompiler(in Input) compiler.Input {
-	out := compiler.Input{Files: in.Files, Dir: in.Dir, ImportPath: in.ImportPath, RuntimeImport: in.RuntimeImport}
+	out := compiler.Input{Files: in.Files, Dir: in.Dir, ImportPath: in.ImportPath, RuntimeImport: in.RuntimeImport, Strict: in.Strict}
 	for _, l := range in.Libraries {
 		out.Libraries = append(out.Libraries, compiler.Library(l))
 	}

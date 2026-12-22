@@ -16,7 +16,7 @@ func words(s string) map[string]bool {
 
 // globalAttrs are the HTML global attributes (HTML Standard, "global attributes"), plus the
 // template compiler's own `ref`. data-* and aria-* are always allowed (see attrAllowed).
-var globalAttrs = words(`accesskey autocapitalize autofocus class contenteditable dir draggable enterkeyhint hidden id inert
+var globalAttrs = words(`accesskey autocapitalize autocorrect autofocus class contenteditable dir draggable enterkeyhint hidden id inert
 	inputmode is itemid itemprop itemref itemscope itemtype lang nonce popover role slot spellcheck style tabindex title translate
 	writingsuggestions ref`)
 
@@ -25,7 +25,7 @@ var htmlElements = func() map[string]map[string]bool {
 	m := map[string]map[string]bool{}
 	plain := `a abbr address article aside b bdi bdo blockquote button canvas caption cite code colgroup data datalist dd del details dfn
 		dialog div dl dt em fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup i ins kbd label legend li main map mark
-		menu meter nav ol optgroup option output p picture pre progress q rp rt ruby s samp search section select small span strong sub
+		iframe menu meter nav ol optgroup option output p picture pre progress q rp rt ruby s samp search section select small span strong sub
 		summary sup table tbody td textarea tfoot th thead time tr u ul var video audio br hr input img col wbr source track area`
 	for _, e := range strings.Fields(plain) {
 		m[e] = map[string]bool{}
@@ -38,13 +38,14 @@ var htmlElements = func() map[string]map[string]bool {
 			m[el][a] = true
 		}
 	}
+	set("iframe", "allow allowfullscreen height loading name referrerpolicy sandbox src srcdoc width")
 	set("a", "download href hreflang ping referrerpolicy rel target type")
 	set("area", "alt coords download href hreflang ping referrerpolicy rel shape target")
-	set("audio", "autoplay controls controlslist crossorigin loop muted preload src")
-	set("video", "autoplay controls controlslist crossorigin disablepictureinpicture height loop muted playsinline poster preload src width")
+	set("audio", "autoplay controls controlslist disableremoteplayback crossorigin loop muted preload src")
+	set("video", "autoplay controls controlslist crossorigin disablepictureinpicture disableremoteplayback height loop muted playsinline poster preload src width")
 	set("blockquote", "cite")
 	set("q", "cite")
-	set("button", "disabled form formaction formenctype formmethod formnovalidate formtarget name popovertarget popovertargetaction type value")
+	set("button", "command commandfor disabled form formaction formenctype formmethod formnovalidate formtarget name popovertarget popovertargetaction type value")
 	set("canvas", "width height")
 	set("col", "span")
 	set("colgroup", "span")
@@ -52,13 +53,13 @@ var htmlElements = func() map[string]map[string]bool {
 	set("del", "cite datetime")
 	set("ins", "cite datetime")
 	set("details", "name open")
-	set("dialog", "open")
+	set("dialog", "closedby open")
 	set("fieldset", "disabled form name")
 	set("form", "accept-charset action autocomplete enctype method name novalidate rel target")
 	set("img", "alt crossorigin decoding fetchpriority height ismap loading referrerpolicy sizes src srcset usemap width")
-	set("input", `accept alt autocomplete capture checked dirname disabled form formaction formenctype formmethod formnovalidate
+	set("input", `accept alpha alt autocomplete capture checked colorspace command commandfor dirname disabled form formaction formenctype formmethod formnovalidate
 		formtarget height list max maxlength min minlength multiple name pattern placeholder popovertarget popovertargetaction
-		readonly required size src step type value width`)
+		readonly required size src step type value webkitdirectory width`)
 	set("label", "for form")
 	set("li", "value")
 	set("map", "name")
@@ -80,7 +81,7 @@ var htmlElements = func() map[string]map[string]bool {
 
 // forbiddenElements are valid HTML that a component template may not hold
 // (OUI0013): scripting, styling, embedding and document structure.
-var forbiddenElements = words("script style iframe object embed link meta title head html body base noscript")
+var forbiddenElements = words("script style object embed link meta title head html body base noscript")
 
 // svgElements maps each supported SVG element to its own attributes. Names are case-sensitive.
 var svgElements = func() map[string]map[string]bool {

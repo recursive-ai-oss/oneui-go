@@ -11,8 +11,10 @@ import (
 )
 
 // booleanAttrs are the HTML attributes whose presence is the value: `disabled="{Busy}"` adds or removes them.
-var booleanAttrs = words(`allowfullscreen async autofocus autoplay checked controls default defer disabled formnovalidate hidden inert
-	ismap itemscope loop multiple muted nomodule novalidate open playsinline readonly required reversed selected`)
+var booleanAttrs = words(`alpha allowfullscreen async autofocus autoplay checked controls default defer disabled disablepictureinpicture
+	disableremoteplayback formnovalidate hidden inert
+	ismap itemscope loop multiple muted nomodule novalidate open playsinline readonly required reversed selected
+	webkitdirectory`)
 
 func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
 
@@ -151,6 +153,7 @@ func (k *checker) element(el *template.Element) Item {
 	}
 	e := &Elem{Tag: tag, Pos: el.Pos, Scoped: k.scoped}
 	k.attributes(el, e, attrs, false)
+	k.fixedValues(el)
 	e.Children = k.block(el.Children)
 	return e
 }
@@ -318,6 +321,9 @@ func (k *checker) directive(el *template.Element, e *Elem, a *template.Attr, typ
 			if id, msg := template.CheckDecl(rest, lit); id != "" {
 				k.diagPos(id, a.ValuePos, "%s", msg)
 				return
+			}
+			if id, msg := template.CheckValue(rest, lit); id != "" {
+				k.newDiag(id, a.ValuePos, "%s", msg)
 			}
 			addStaticStyle(e, rest+": "+lit)
 			return
@@ -572,6 +578,10 @@ func (k *checker) styleAttr(e *Elem, a *template.Attr) {
 				off = d.ValuePos.Offset
 			}
 			k.diagAtValue(a, off, id, msg)
+		} else if id, msg := template.CheckValue(d.Name, d.Value); id != "" {
+			before := len(k.g.diags)
+			k.diagAtValue(a, d.ValuePos.Offset, id, msg)
+			k.g.markNew(before)
 		}
 	}
 	ia.Static = text
