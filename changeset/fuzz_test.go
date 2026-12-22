@@ -6,6 +6,10 @@ import (
 )
 
 func seedCorpus(f *testing.F) {
+	// window and document listeners (version 5) in both encodings
+	global := ChangeSet{Version: VersionGlobal, Sequence: 1, Changes: []Change{{Kind: AddListener, Node: WindowNode, Name: "resize"}, {Kind: RemoveListener, Node: DocumentNode, Name: "keydown"}}}
+	f.Add(global.AppendBinary(nil))
+	f.Add(global.AppendJSON(nil))
 	f.Add(sample().AppendBinary(nil))
 	f.Add(sample().AppendJSON(nil))
 	f.Add([]byte{3, 1, 0})
