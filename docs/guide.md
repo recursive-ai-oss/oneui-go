@@ -59,6 +59,28 @@ A custom element in a template (`<x-player>`) is unchecked until a Go struct des
 
 A template callback can call the generated setters: `OnPick="{func(v string) { SetName(v) }}"`.
 
+## Passing attributes through a component
+
+A component that wraps one element can hand the attributes of its tag to that element:
+
+```html
+<button class="btn {Variant}" forward-attrs on:click="Pressed"><slot /></button>
+```
+
+```html
+<Button Variant="primary" id="save" class="wide" aria-label="Save" on:click="Save" />
+```
+
+The caller's `class` adds to the element's classes, its `style` declarations win over the element's, its handlers run beside the component's and its expressions read the caller's state. A name that is a parameter of the component stays a parameter.
+
+## Window and document
+
+`<window on:keydown="Shortcut" />` and `<document on:visibilitychange="{Hidden = e.Hidden}" />` listen wherever focus is. They create no node, and inside `<template if>` they listen only while the block shows.
+
+## Lists
+
+`each` rows are kept by `key`, which must differ between rows: a duplicate is reported to the context (`oneui.ErrDuplicateKey`) and the list keeps what it showed. To scroll to an item, hold pointers, bind each row's reference (`<li ref="{m.Box}">`) and call `m.Box.ScrollIntoView`; `on:scroll` on the list reports scrolling. `examples/feed` shows both.
+
 ## Testing a component
 
 `oneui/oneuitest` mounts a component in the reference document, with a manual clock:

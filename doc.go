@@ -114,8 +114,8 @@
 // sent as a SetProperty change that names the value's type
 // ([changeset.ValueKind]: text, boolean, number or null), so a script host
 // sets false, 3 or null rather than text; the change set that carries it has
-// protocol version 4 ([changeset.VersionTyped]), and a set without one keeps
-// version 3. An `on:` handler is subscribed to the proxy's [Signal], not to a
+// protocol version 4 ([changeset.VersionTyped]); a set with neither such a
+// property nor a window or document listener keeps version 3. An `on:` handler is subscribed to the proxy's [Signal], not to a
 // DOM listener, and the handler method takes the event's argument (or
 // nothing); an inline statement reads it as e.
 //

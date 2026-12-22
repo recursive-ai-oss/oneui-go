@@ -12,7 +12,7 @@ import (
 // [CreateElementNS] and [Focus]; version 3 added the scroll kinds. Every
 // earlier kind keeps its meaning and encoding, so a sink that implements
 // version 3 also accepts versions 1 and 2. It is not an upper bound: a set may
-// be version 4 ([VersionTyped]), so a sink checks a set against [MaxVersion],
+// be version 4 ([VersionTyped]) or 5 ([VersionGlobal]), so a sink checks a set against [MaxVersion],
 // the highest version this package reads.
 const Version = 3
 
