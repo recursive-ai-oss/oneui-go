@@ -496,18 +496,23 @@ func (r *Rows[K, R]) Sync(keys []K) error {
 		was[k] = i
 	}
 	is := make(map[K]int, len(fresh))
+	// Old positions of the new keys, in new order (-1 for new rows).
+	old := make([]int, len(fresh))
 	for i, k := range fresh {
 		if j, dup := is[k]; dup {
 			return duplicateKey(j+head, i+head, k)
 		}
 		is[k] = i
-		if _, moved := was[k]; !moved {
-			if _, held := r.held[k]; held {
-				// The key belongs to a row at one of the ends.
-				for j, x := range keys {
-					if x == k && j != i+head {
-						return duplicateKey(min(i+head, j), max(i+head, j), k)
-					}
+		if j, moved := was[k]; moved {
+			old[i] = j
+			continue
+		}
+		old[i] = -1
+		if _, held := r.held[k]; held {
+			// The key belongs to a row at one of the ends.
+			for j, x := range keys {
+				if x == k && j != i+head {
+					return duplicateKey(min(i+head, j), max(i+head, j), k)
 				}
 			}
 		}
@@ -516,15 +521,6 @@ func (r *Rows[K, R]) Sync(keys []K) error {
 		if _, ok := is[k]; !ok {
 			r.ops.Remove(r.rows[head+i])
 			delete(r.held, k)
-		}
-	}
-	// Old positions of the new keys, in new order (-1 for new rows).
-	old := make([]int, len(fresh))
-	for i, k := range fresh {
-		if j, ok := was[k]; ok {
-			old[i] = j
-		} else {
-			old[i] = -1
 		}
 	}
 	stable := StableRows(old)
