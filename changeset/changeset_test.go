@@ -104,7 +104,7 @@ func TestDecodeRejects(t *testing.T) {
 		"not json":         `nope`,
 		"two objects":      `{"version":3,"sequence":1,"changes":[]}{}`,
 		"no version":       `{"sequence":1,"changes":[]}`,
-		"version 5":        `{"version":5,"sequence":1,"changes":[]}`,
+		"version 6":        `{"version":6,"sequence":1,"changes":[]}`,
 		"version 0":        `{"version":0,"sequence":1,"changes":[]}`,
 		"unknown kind":     `{"version":3,"sequence":1,"changes":[{"kind":"Explode"}]}`,
 		"no kind":          `{"version":3,"sequence":1,"changes":[{"node":2}]}`,
@@ -113,6 +113,8 @@ func TestDecodeRejects(t *testing.T) {
 		"v2 kind in v1":    `{"version":1,"sequence":1,"changes":[{"kind":"Focus","node":2}]}`,
 		"id overflow":      `{"version":3,"sequence":1,"changes":[{"kind":"Focus","node":4294967296}]}`,
 		"negative id":      `{"version":3,"sequence":1,"changes":[{"kind":"Focus","node":-1}]}`,
+		"window in v4":     `{"version":4,"sequence":1,"changes":[{"kind":"AddListener","node":-1,"name":"resize"}]}`,
+		"node below -2":    `{"version":5,"sequence":1,"changes":[{"kind":"AddListener","node":-3,"name":"resize"}]}`,
 		"wrong field type": `{"version":3,"sequence":1,"changes":[{"kind":"SetText","node":2,"value":5}]}`,
 	}
 	for name, in := range bad {

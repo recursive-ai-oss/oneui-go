@@ -1003,7 +1003,7 @@ func (k *checker) callbackParam(p *ChildParam, ft *Type, te *template.Expr) *Chi
 		if ok && len(names) == len(want) {
 			vars := map[string]*Type{}
 			for i, nm := range names {
-				if nm == "_" || vars[nm] != nil || tails[i] != want[i].String() && !sameType(written[i], want[i]) {
+				if nm == "_" || vars[nm] != nil || tails[i] != want[i].String() && !identicalType(written[i], want[i]) {
 					ok = false
 					break
 				}
@@ -1032,14 +1032,14 @@ func (k *checker) callbackParam(p *ChildParam, ft *Type, te *template.Expr) *Chi
 	return p
 }
 
-// sameType reports whether two modelled types are one Go type.
-func sameType(a, b *Type) bool {
+// identicalType reports whether two modelled types are one Go type.
+func identicalType(a, b *Type) bool {
 	if a == nil || b == nil || a.Kind != b.Kind || a.Kind == KInvalid || a.Ptr != b.Ptr || a.Pkg != b.Pkg {
 		return false
 	}
 	switch a.Kind {
 	case KSlice:
-		return sameType(a.Elem, b.Elem)
+		return identicalType(a.Elem, b.Elem)
 	case KRecord:
 		return a.Name == b.Name
 	}
